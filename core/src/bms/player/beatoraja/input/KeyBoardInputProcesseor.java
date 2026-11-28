@@ -58,6 +58,10 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 	 */
 	private int duration;
 
+	/** Windows key state reader for the lane keys, created on the first poll; null when not available */
+	private Win32KeyState win32KeyState;
+	private boolean win32KeyStateTried;
+
 	public KeyBoardInputProcesseor(BMSPlayerInputProcessor bmsPlayerInputProcessor, KeyboardConfig config, Resolution resolution) {
 		super(bmsPlayerInputProcessor, Type.KEYBOARD);
 		this.mouseScratchInput = new MouseScratchInput(bmsPlayerInputProcessor, this, config);
@@ -102,11 +106,20 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 		// accessing imgui menu's field directly
         boolean acceptInput = !SkinWidgetManager.focus;
 		if (acceptInput && !textmode) {
+			// Lane keys: on Windows read the current key state directly (see Win32KeyState);
+			// Gdx.input only updates once per frame.
+			if (!win32KeyStateTried) {
+				win32KeyStateTried = true;
+				win32KeyState = Win32KeyState.create();
+			}
+			if (win32KeyState != null) {
+				win32KeyState.update();
+			}
 			for (int i = 0; i < keys.length; i++) {
 				if(keys[i] < 0) {
 					continue;
 				}
-				final boolean pressed = Gdx.input.isKeyPressed(keys[i]);
+				final boolean pressed = win32KeyState != null ? win32KeyState.isPressed(keys[i]) : Gdx.input.isKeyPressed(keys[i]);
 				if (pressed != keystate[keys[i]] && microtime >= keytime[keys[i]] + duration * 1000) {
 					keystate[keys[i]] = pressed;
 					keytime[keys[i]] = microtime;

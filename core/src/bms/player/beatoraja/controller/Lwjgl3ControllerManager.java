@@ -14,7 +14,8 @@ public class Lwjgl3ControllerManager implements ControllerManager {
 
 	private final long windowHandle = ((Lwjgl3Graphics) Gdx.graphics).getWindow().getWindowHandle();
 
-	private boolean focused = true;
+	/** also read by DirectInputJoystick on the input polling thread */
+	private volatile boolean focused = true;
 	final Array<Controller> controllers = new Array<Controller>();
 	final Array<Integer> blacklistedControllers = new Array<Integer>();
 	final Array<Controller> polledControllers = new Array<Controller>();
@@ -136,5 +137,9 @@ public class Lwjgl3ControllerManager implements ControllerManager {
 
 	void setUnfocused (long win, boolean isFocused) {
 		this.focused = isFocused;
+	}
+
+	boolean isFocused () {
+		return focused;
 	}
 }
