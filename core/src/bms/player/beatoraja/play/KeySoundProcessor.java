@@ -97,7 +97,9 @@ public class KeySoundProcessor {
 				}
 				if (p < timelines.length) {
 					try {
-						final long sleeptime = timelines[p].getMicroTime() - time;
+						// play time passes at the play speed; wake up at least every 10 ms so that a change of
+						// the play speed is picked up
+						final long sleeptime = Math.min((timelines[p].getMicroTime() - time) * 100 / Math.max(1, player.getPlaySpeed()), 10_000);
 						if (sleeptime > 0) {
 							sleep(sleeptime / 1000);
 						}

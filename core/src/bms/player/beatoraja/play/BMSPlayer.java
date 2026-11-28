@@ -70,8 +70,15 @@ public class BMSPlayer extends MainState {
 
 	private final FloatArray[] gaugelog;
 
-	// also read by the judge and background-sound threads (getLivePlayMicroTime)
+	// also read by the background-sound thread (KeySoundProcessor)
 	private volatile int playspeed = 100;
+	/**
+	 * Play speed that TIMER_PLAY moves at until the next frame. A change of the play speed takes effect from the
+	 * end of the frame it was made in, so that render() and getLivePlayMicroTime() use the same speed.
+	 */
+	private int framePlaySpeed = 100;
+	/** read by the judge and background-sound threads (getLivePlayMicroTime) */
+	private volatile LiveClock liveClock;
 
 	/**
 	 * リプレイHS保存用 STATE READY時に保存
@@ -753,7 +760,7 @@ public class BMSPlayer extends MainState {
 			// プレイ
 			case STATE_PLAY -> {
 				final long deltatime = micronow - prevtime;
-				final long deltaplay = deltatime * (100 - playspeed) / 100;
+				final long deltaplay = deltatime * (100 - framePlaySpeed) / 100;
 				PracticeProperty property = practice.getPracticeProperty();
 				timer.setMicroTimer(TIMER_PLAY, timer.getMicroTimer(TIMER_PLAY) + deltaplay);
 
@@ -943,6 +950,8 @@ public class BMSPlayer extends MainState {
 		}
 
 		prevtime = micronow;
+		framePlaySpeed = playspeed;
+		liveClock = new LiveClock(micronow, timer.getMicroTimer(TIMER_PLAY), framePlaySpeed);
 	}
 
 	public void setPlaySpeed(int playspeed) {
@@ -961,13 +970,24 @@ public class BMSPlayer extends MainState {
 	 * of the current frame, for the judge and background-sound threads. Returns 0 while
 	 * TIMER_PLAY is off, like {@code timer.getNowMicroTime(TIMER_PLAY)}.
 	 * <p>
-	 * render() applies the play speed by moving TIMER_PLAY once per frame. Between frames this
-	 * advances at the same speed, so at a frame boundary it can step back slightly when the play
-	 * speed is not 100 (only possible in autoplay and replay). Callers should keep the largest
-	 * value they have seen.
+	 * render() applies the play speed by moving TIMER_PLAY once per frame. This continues from
+	 * the frame time and TIMER_PLAY that render() stored together at the end of the last frame,
+	 * at the play speed TIMER_PLAY moves at until the next frame. Reading the frame time and
+	 * TIMER_PLAY separately would pair a new frame time with the TIMER_PLAY of the frame before
+	 * while render() has not moved it yet. Callers should keep the largest value they have seen:
+	 * at a frame boundary it can step back by a microsecond (rounding), or by more when the play
+	 * speed was changed (only possible in autoplay and replay).
 	 */
 	public long getLivePlayMicroTime() {
-		return livePlayMicroTime(timer.getMicroTimer(TIMER_PLAY), timer.getNowMicroTime(), timer.getLiveMicroTime(), playspeed);
+		final LiveClock clock = liveClock;
+		if (clock == null) {
+			return 0;
+		}
+		return livePlayMicroTime(clock.playStart(), clock.frame(), timer.getLiveMicroTime(), clock.playspeed());
+	}
+
+	/** Frame time, TIMER_PLAY and the play speed until the next frame, stored together at the end of render() */
+	private record LiveClock(long frame, long playStart, int playspeed) {
 	}
 
 	static long livePlayMicroTime(long playStart, long frameNow, long liveNow, int playspeed) {
