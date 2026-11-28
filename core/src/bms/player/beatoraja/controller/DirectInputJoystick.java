@@ -360,8 +360,12 @@ public final class DirectInputJoystick {
 		return matches.get(0);
 	}
 
-	/** Compares with the joystick GUID that GLFW generates in deviceCallback() */
-	private static boolean matchesGuid(Pointer instance, String glfwGuid) {
+	/**
+	 * Compares with the joystick GUID that GLFW generates in deviceCallback().
+	 *
+	 * @param instance a DIDEVICEINSTANCEW (only guidProduct, at 20, is read)
+	 */
+	static boolean matchesGuid(Pointer instance, String glfwGuid) {
 		if (glfwGuid == null) {
 			return false;
 		}
