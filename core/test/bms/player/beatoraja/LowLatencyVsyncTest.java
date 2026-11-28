@@ -3,6 +3,8 @@ package bms.player.beatoraja;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LowLatencyVsyncTest {
 
@@ -47,5 +49,69 @@ class LowLatencyVsyncTest {
 		assertEquals(106_100_000, LowLatencyVsync.nextPhase(100 * MS, 107_600_000, P));
 		// two refreshes were missed: expected at 118 ms
 		assertEquals(118 * MS, LowLatencyVsync.nextPhase(100 * MS, 118 * MS, P));
+	}
+
+	@Test
+	void glFinishReturningAtTheRefresh() {
+		// frame meant for 106 ms
+		assertFalse(LowLatencyVsync.returnedAtRefresh(104 * MS, 106 * MS));
+		assertTrue(LowLatencyVsync.returnedAtRefresh(105_900_000, 106 * MS));
+		assertTrue(LowLatencyVsync.returnedAtRefresh(106_300_000, 106 * MS));
+		// shown at 106 ms, glFinish() returned a little after it
+		assertFalse(LowLatencyVsync.missedRefresh(106_300_000, 106 * MS, P));
+		// shown one refresh later
+		assertTrue(LowLatencyVsync.missedRefresh(112_100_000, 106 * MS, P));
+	}
+
+	@Test
+	void shownIsKnownWhenGlFinishKeepsWaitingForTheRefresh() {
+		final LowLatencyVsync.ShownDetector shown = new LowLatencyVsync.ShownDetector();
+		int changedAt = -1;
+		for (int i = 0; i < 200 && changedAt < 0; i++) {
+			if (shown.update(true)) {
+				changedAt = i;
+			}
+		}
+		assertTrue(shown.isKnown());
+		// about 2/3 s at 165 Hz
+		assertTrue(changedAt > 100 && changedAt < 120, "changed at " + changedAt);
+		// a few frames where glFinish() returned early do not change it
+		for (int i = 0; i < 5; i++) {
+			assertFalse(shown.update(false));
+		}
+		assertTrue(shown.isKnown());
+		for (int i = 0; i < 100; i++) {
+			shown.update(false);
+		}
+		assertFalse(shown.isKnown());
+	}
+
+	@Test
+	void shownIsNotKnownWhenGlFinishOnlySometimesReturnsAtTheRefresh() {
+		final LowLatencyVsync.ShownDetector shown = new LowLatencyVsync.ShownDetector();
+		for (int i = 0; i < 1000; i++) {
+			shown.update(i % 5 == 0);
+		}
+		assertFalse(shown.isKnown());
+	}
+
+	@Test
+	void leadIsRaisedAfterTwoMissedRefreshesWithin30Seconds() {
+		final LowLatencyVsync.ExtraSafety extra = new LowLatencyVsync.ExtraSafety();
+		final long s = 1_000_000_000L;
+		assertFalse(extra.missed(10 * s));
+		// 31 s later: not raised
+		assertFalse(extra.missed(41 * s));
+		assertEquals(0, extra.get());
+		assertTrue(extra.missed(50 * s));
+		assertEquals(500_000, extra.get());
+		// the next raise needs two more
+		assertFalse(extra.missed(51 * s));
+		assertTrue(extra.missed(52 * s));
+		assertEquals(1_000_000, extra.get());
+		for (int i = 0; i < 20; i++) {
+			extra.missed((53 + i) * s);
+		}
+		assertEquals(4_000_000, extra.get());
 	}
 }
