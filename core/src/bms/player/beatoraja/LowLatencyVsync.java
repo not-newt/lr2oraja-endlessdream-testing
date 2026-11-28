@@ -43,12 +43,19 @@ import com.sun.jna.platform.win32.WinUser;
  * than a refresh (loading, a long pause) are left out, since they miss their refresh whatever the lead.</li>
  * <li>When the GPU finished a frame is read from an OpenGL timestamp query written right after the frame
  * ({@link GpuTimer}), not from when {@code glFinish()} returns, since that differs between drivers.</li>
- * <li>Some drivers make {@code glFinish()} wait until the previous frame is on screen. This is detected
- * ({@link ShownDetector}), and then whether a frame was shown at its refresh is known: a frame that missed it is seen
- * directly. A frame that missed its refresh although it was ready at least {@value #LATE_MARGIN_MS} ms before it
- * means that the driver needs more time, and the lead is raised ({@link ExtraSafety}).</li>
+ * <li>Some drivers make {@code glFinish()} wait until the previous frame is on screen (the GeForce GTX 1070 tested).
+ * This is detected ({@link ShownDetector}), and then whether a frame was shown at its refresh is known: a frame that
+ * missed it is seen directly. When now and then a frame missed its refresh although it was ready at least
+ * {@value #LATE_MARGIN_MS} ms before it, the driver needs more time, and the lead is raised ({@link ExtraSafety}). It is
+ * lowered again after a while without such frames.</li>
  * <li>With drivers that do not wait (the Intel Arc 140V measured), a frame that was ready less than
  * {@value #LATE_MARGIN_MS} ms before its refresh counts as late, since it may be shown one refresh later.</li>
+ * <li>When the window is not fullscreen, Windows' compositor builds an image of the desktop after each refresh and
+ * shows it at the next one, so frames are shown one refresh after the refresh they are timed for. The previous
+ * frame is waited for with a fence instead of {@code glFinish()}: with a driver whose {@code glFinish()} waits until
+ * the frame is shown, that would be one refresh late, and the next frame could only aim for the refresh after.
+ * In fullscreen with such a driver, frames that keep being shown one refresh late are taken as going through the
+ * compositor too (an overlay, for example).</li>
  * <li>After a late or missed frame, the next frame skips that refresh. Otherwise two frames would be meant for the
  * same refresh and one would stay queued.</li>
  * <li>When pacing starts, {@value #DRAIN_REFRESHES} refreshes are skipped so that frames queued before are shown.
@@ -58,7 +65,8 @@ import com.sun.jna.platform.win32.WinUser;
  * libGDX's frame rate limit (Max FPS) is turned off. When the refresh times are not known (no refresh seen yet, or
  * none for a while), frames are not held back and Max FPS applies again, which is plain V-Sync.
  * <p>
- * Every {@value #SUMMARY_SECONDS} s while frames are held back, a summary is logged.
+ * Every {@value #SUMMARY_SECONDS} s while frames are held back, a summary is logged: at INFO when there were late,
+ * missed or queued frames, otherwise at DEBUG.
  * <p>
  * Only for the render thread.
  */
@@ -83,6 +91,10 @@ final class LowLatencyVsync {
 	private static final long AT_REFRESH_NS = 200_000;
 	/** how often a summary is logged */
 	static final int SUMMARY_SECONDS = 30;
+	/** of the last {@value RecentMisses#SIZE} frames seen being shown, this many shown one refresh late: compositor */
+	static final int COMPOSITED_MISSES = 24;
+	/** of the last {@value RecentMisses#SIZE} frames seen being shown, at most this many missed to raise the lead */
+	static final int SPORADIC_MISSES = 4;
 	/** refreshes skipped when pacing starts */
 	static final int DRAIN_REFRESHES = 3;
 	private static final long MIN_LEAD_NS = 1_000_000;
@@ -118,6 +130,18 @@ final class LowLatencyVsync {
 	private GpuTimer gpu;
 	private final ShownDetector shown = new ShownDetector();
 	private final ExtraSafety extraSafety = new ExtraSafety();
+	private final RecentMisses recentMisses = new RecentMisses();
+	/** GL 3.2 sync objects available */
+	private boolean syncSupported;
+	/** fence after the previous frame, 0 when none */
+	private long fence;
+	/** 1 when the window was fullscreen at the last frame, 0 when not, -1 before the first frame */
+	private int wasFullscreen = -1;
+	/** in fullscreen, frames kept being shown one refresh late: they go through the compositor */
+	private boolean compositedFallback;
+	/** whether the frame being rendered, and the one before it, went through the compositor */
+	private boolean frameComposited;
+	private boolean prevComposited;
 
 	// summary since summaryStart
 	private long summaryStart;
@@ -136,6 +160,12 @@ final class LowLatencyVsync {
 		gpu = GpuTimer.create();
 		if (gpu == null) {
 			logger.info("Low-latency V-Sync: no OpenGL timestamp queries, the GPU time of a frame is taken from glFinish()");
+		}
+		try {
+			final GLCapabilities caps = GL.getCapabilities();
+			syncSupported = caps.glFenceSync != 0 && caps.glClientWaitSync != 0 && caps.glDeleteSync != 0;
+		} catch (Throwable e) {
+			syncSupported = false;
 		}
 		checkMonitor(System.nanoTime());
 		vblankThread = new Thread(this::waitForVblanks, "Low-latency V-Sync");
@@ -173,8 +203,31 @@ final class LowLatencyVsync {
 	 * be held back, otherwise up to about two.
 	 */
 	void beforeFrame() {
+		final boolean fullscreen = Gdx.graphics.isFullscreen();
+		if ((fullscreen ? 1 : 0) != wasFullscreen) {
+			wasFullscreen = fullscreen ? 1 : 0;
+			compositedFallback = false;
+			recentMisses.clear();
+			if (fullscreen) {
+				logger.info("Low-latency V-Sync: fullscreen, frames are timed to be shown at the refresh they are ready before");
+			} else {
+				logger.info("Low-latency V-Sync: not fullscreen, so Windows composites the frames; they are shown one refresh after the refresh they are timed for");
+			}
+		}
+		prevComposited = frameComposited;
+		frameComposited = !fullscreen || compositedFallback;
+
 		final long finishStart = System.nanoTime();
-		Gdx.gl.glFinish();
+		// whether this wait was glFinish(), which some drivers make wait until the previous frame is shown
+		final boolean usedFinish = fence == 0;
+		if (fence != 0) {
+			// the previous frame went through the compositor: wait for its GPU work only
+			GL32C.glClientWaitSync(fence, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, 100_000_000L);
+			GL32C.glDeleteSync(fence);
+			fence = 0;
+		} else {
+			Gdx.gl.glFinish();
+		}
 		final long now = System.nanoTime();
 		checkMonitor(now);
 		final long gpuDone = gpu != null ? gpu.read(frameStart, now) : 0;
@@ -182,15 +235,15 @@ final class LowLatencyVsync {
 		final long p = period;
 		final long v = lastVblank;
 		final boolean known = p > 0 && v > 0 && now - v < 4 * p;
-		// When the previous frame was ready to be shown: its GPU work was done, and it was handed over in
-		// glfwSwapBuffers(), which was before finishStart.
-		final long ready;
-		if (gpuDone != 0) {
-			ready = Math.max(gpuDone, finishStart);
-		} else {
-			// without the GPU time: if glFinish() waited, the GPU finished when it returned, otherwise before
-			// finishStart (the latest it can have been); unless glFinish() waits until the frame is shown
-			ready = !shown.isKnown() && now - finishStart > 200_000 ? now : finishStart;
+		// When the previous frame was ready to be shown: it was handed over in glfwSwapBuffers(), before finishStart,
+		// and its GPU work was done (the timestamp after the frame). When the wait took time, it ended once the GPU
+		// had also done what the driver adds after the frame (measured on the Arc 140V: up to 0.7 ms after the
+		// timestamp); except when glFinish() waits until the frame is shown, which ends at the refresh.
+		long ready = Math.max(finishStart, gpuDone);
+		final boolean waitedForShown = usedFinish
+				&& (shown.isKnown() || (target != 0 && returnedAtRefresh(now, target) && gpuDone != 0));
+		if (now - finishStart > 200_000 && !waitedForShown) {
+			ready = Math.max(ready, now);
 		}
 		// glfwSwapBuffers() waited: frames are queued
 		final boolean queued = finishStart - renderEnd > Math.max(1_000_000, p / 4);
@@ -220,26 +273,26 @@ final class LowLatencyVsync {
 			Gdx.graphics.setForegroundFPS(0);
 			skip = DRAIN_REFRESHES;
 		} else if (target != 0) {
-			// without the GPU time, the hand-over in glfwSwapBuffers() is the latest known time the frame was ready
-			final long readyBy = gpuDone != 0 ? ready : finishStart;
-			if (readyBy < target - READY_EARLY_NS && shown.update(returnedAtRefresh(now, target))) {
-				if (shown.isKnown()) {
-					logger.info("Low-latency V-Sync: glFinish() waits until a frame is shown, so missed refreshes are seen");
-				} else {
-					logger.info("Low-latency V-Sync: glFinish() does not wait until a frame is shown; frames ready less than {} ms before their refresh count as late",
-							LATE_MARGIN_MS);
+			final boolean late;
+			if (!prevComposited) {
+				// only frames ready well before their refresh tell whether glFinish() waited until they were shown
+				if (usedFinish && gpuDone != 0 && ready < target - READY_EARLY_NS
+						&& shown.update(returnedAtRefresh(now, target))) {
+					if (shown.isKnown()) {
+						logger.info("Low-latency V-Sync: glFinish() waits until a frame is shown, so missed refreshes are seen");
+					} else {
+						logger.info("Low-latency V-Sync: glFinish() does not wait until a frame is shown; frames ready less than {} ms before their refresh count as late",
+								LATE_MARGIN_MS);
+					}
 				}
 			}
-			final boolean late;
-			if (shown.isKnown()) {
+			if (!prevComposited && usedFinish && shown.isKnown()) {
 				// glFinish() returned when the previous frame was shown
 				late = missedRefresh(now, target, p);
+				recentMisses.add(late);
 				if (late) {
 					summaryMissed++;
-					if (target - ready >= LATE_MARGIN_NS && extraSafety.missed(now)) {
-						logger.info("Low-latency V-Sync: frames ready {} ms before their refresh were not shown at it; the lead is now {} ms longer",
-								String.format("%.2f", (target - ready) / 1e6), String.format("%.1f", extraSafety.get() / 1e6));
-					}
+					missed(now, target - ready);
 				}
 			} else {
 				// may not have been ready in time: then it is shown one refresh later
@@ -262,6 +315,10 @@ final class LowLatencyVsync {
 				summarySlow++;
 			}
 		}
+		if (extraSafety.quiet(now)) {
+			logger.info("Low-latency V-Sync: no missed refreshes for a while; the added lead is now {} ms",
+					String.format("%.1f", extraSafety.get() / 1e6));
+		}
 		final long lead = lead(p);
 		summary(now, p, lead);
 		target = targetVblank(now, v, p, lead, target, skip);
@@ -269,11 +326,28 @@ final class LowLatencyVsync {
 		frameStart = System.nanoTime();
 	}
 
+	/** A frame seen being shown missed its refresh; {@code margin}: how long before the refresh it was ready. */
+	private void missed(long now, long margin) {
+		if (recentMisses.count() >= COMPOSITED_MISSES) {
+			// nearly every frame is shown a refresh late: they go through the compositor
+			compositedFallback = true;
+			recentMisses.clear();
+			extraSafety.reset();
+			logger.info("Low-latency V-Sync: frames keep being shown one refresh late, so Windows composites them; they are timed as when not fullscreen until the display mode changes");
+		} else if (recentMisses.count() <= SPORADIC_MISSES && margin >= LATE_MARGIN_NS && extraSafety.missed(now)) {
+			logger.info("Low-latency V-Sync: frames ready {} ms before their refresh were not shown at it; the added lead is now {} ms",
+					String.format("%.2f", margin / 1e6), String.format("%.1f", extraSafety.get() / 1e6));
+		}
+	}
+
 	/** Call right after the frame was rendered, before the buffers are swapped. */
 	void afterFrame() {
 		renderEnd = System.nanoTime();
 		if (gpu != null) {
 			gpu.mark();
+		}
+		if (frameComposited && syncSupported) {
+			fence = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 		}
 	}
 
@@ -283,6 +357,10 @@ final class LowLatencyVsync {
 		if (gpu != null) {
 			gpu.dispose();
 			gpu = null;
+		}
+		if (fence != 0) {
+			GL32C.glDeleteSync(fence);
+			fence = 0;
 		}
 	}
 
@@ -313,12 +391,19 @@ final class LowLatencyVsync {
 		if (now - summaryStart < SUMMARY_SECONDS * 1_000_000_000L) {
 			return;
 		}
-		if (summaryFrames > 0) {
-			logger.info("Low-latency V-Sync, last {} s: {} frames at {} Hz, lead {} ms; longest frame {} ms, least time from a frame being ready to its refresh {} ms ({} frames longer than a refresh left out); {} late, {} missed, {} queued; frames seen being shown: {}",
-					(now - summaryStart) / 1_000_000_000L, summaryFrames, String.format("%.2f", 1e9 / p),
-					String.format("%.2f", lead / 1e6), String.format("%.2f", summaryLongest / 1e6),
+		final boolean problems = summaryLate + summaryMissed + summaryQueued > 0;
+		if (summaryFrames > 0 && (problems || logger.isDebugEnabled())) {
+			final String text = String.format(
+					"Low-latency V-Sync, last %d s: %d frames at %.2f Hz%s, lead %.2f ms; longest frame %.2f ms, least time from a frame being ready to its refresh %s ms (%d frames longer than a refresh left out); %d late, %d missed, %d queued; frames seen being shown: %s",
+					(now - summaryStart) / 1_000_000_000L, summaryFrames, 1e9 / p, frameComposited ? " through the compositor" : "",
+					lead / 1e6, summaryLongest / 1e6,
 					summaryLeast == Long.MAX_VALUE ? "-" : String.format("%.2f", summaryLeast / 1e6), summarySlow,
 					summaryLate, summaryMissed, summaryQueued, shown.isKnown() ? "yes" : "no");
+			if (problems) {
+				logger.info(text);
+			} else {
+				logger.debug(text);
+			}
 		}
 		summaryStart = now;
 		summaryFrames = summarySlow = summaryLate = summaryMissed = summaryQueued = 0;
@@ -625,18 +710,23 @@ final class LowLatencyVsync {
 	 * Time added to the lead after frames were not shown at their refresh although they were ready
 	 * {@value #LATE_MARGIN_MS} ms or more before it. One such frame can have another cause (another program, a switch
 	 * of the display mode), so the lead is raised by {@value #STEP_MS} ms after two such frames within
-	 * {@value #WINDOW_SECONDS} s, up to {@value #MAX_MS} ms.
+	 * {@value #WINDOW_SECONDS} s, up to {@value #MAX_MS} ms. After {@value #QUIET_SECONDS} s without such a frame and
+	 * without a change, it is lowered by {@value #STEP_MS} ms again.
 	 */
 	static final class ExtraSafety {
 		static final double STEP_MS = 0.5;
 		static final double MAX_MS = 4.0;
 		static final int WINDOW_SECONDS = 30;
+		static final int QUIET_SECONDS = 60;
 		private static final long STEP_NS = (long) (STEP_MS * 1_000_000);
 		private static final long MAX_NS = (long) (MAX_MS * 1_000_000);
+		private static final long QUIET_NS = QUIET_SECONDS * 1_000_000_000L;
 
 		private long value;
-		private boolean missedBefore;
+		/** one such frame was seen, and the next one within the window raises the lead */
+		private boolean pending;
 		private long lastMissed;
+		private long lastChange;
 
 		long get() {
 			return value;
@@ -644,16 +734,52 @@ final class LowLatencyVsync {
 
 		/** @return true when the lead was raised */
 		boolean missed(long now) {
-			final boolean again = missedBefore && now - lastMissed < WINDOW_SECONDS * 1_000_000_000L;
-			missedBefore = true;
+			final boolean again = pending && now - lastMissed < WINDOW_SECONDS * 1_000_000_000L;
+			pending = true;
 			lastMissed = now;
 			if (!again || value >= MAX_NS) {
 				return false;
 			}
 			value = Math.min(value + STEP_NS, MAX_NS);
+			lastChange = now;
 			// the next raise needs two more such frames
-			missedBefore = false;
+			pending = false;
 			return true;
+		}
+
+		/** @return true when the lead was lowered */
+		boolean quiet(long now) {
+			if (value == 0 || now - lastMissed < QUIET_NS || now - lastChange < QUIET_NS) {
+				return false;
+			}
+			value = Math.max(0, value - STEP_NS);
+			lastChange = now;
+			return true;
+		}
+
+		/** the misses had another cause: takes back what was added */
+		void reset() {
+			value = 0;
+			pending = false;
+		}
+	}
+
+	/** Which of the last {@value #SIZE} frames seen being shown missed their refresh. */
+	static final class RecentMisses {
+		static final int SIZE = 32;
+		/** one bit per frame, the newest in the lowest bit */
+		private int bits;
+
+		void add(boolean missed) {
+			bits = (bits << 1) | (missed ? 1 : 0);
+		}
+
+		int count() {
+			return Integer.bitCount(bits);
+		}
+
+		void clear() {
+			bits = 0;
 		}
 	}
 

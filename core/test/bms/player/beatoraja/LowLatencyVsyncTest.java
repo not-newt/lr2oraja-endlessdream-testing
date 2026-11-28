@@ -114,4 +114,52 @@ class LowLatencyVsyncTest {
 		}
 		assertEquals(4_000_000, extra.get());
 	}
+
+	@Test
+	void leadIsLoweredAfter60QuietSeconds() {
+		final LowLatencyVsync.ExtraSafety extra = new LowLatencyVsync.ExtraSafety();
+		final long s = 1_000_000_000L;
+		extra.missed(10 * s);
+		extra.missed(11 * s);
+		extra.missed(12 * s);
+		extra.missed(13 * s);
+		assertEquals(1_000_000, extra.get());
+		// 59 s after the last such frame: not yet
+		assertFalse(extra.quiet(72 * s));
+		assertTrue(extra.quiet(73 * s));
+		assertEquals(500_000, extra.get());
+		// the next step down needs another 60 s
+		assertFalse(extra.quiet(100 * s));
+		assertTrue(extra.quiet(133 * s));
+		assertEquals(0, extra.get());
+		assertFalse(extra.quiet(300 * s));
+	}
+
+	@Test
+	void resetTakesBackTheAddedLead() {
+		final LowLatencyVsync.ExtraSafety extra = new LowLatencyVsync.ExtraSafety();
+		final long s = 1_000_000_000L;
+		extra.missed(10 * s);
+		extra.missed(11 * s);
+		extra.reset();
+		assertEquals(0, extra.get());
+		// one more such frame does not raise it again right away
+		assertFalse(extra.missed(12 * s));
+	}
+
+	@Test
+	void recentMissesCountsTheLast32Frames() {
+		final LowLatencyVsync.RecentMisses misses = new LowLatencyVsync.RecentMisses();
+		for (int i = 0; i < 40; i++) {
+			misses.add(true);
+		}
+		assertEquals(32, misses.count());
+		for (int i = 0; i < 10; i++) {
+			misses.add(false);
+		}
+		assertEquals(22, misses.count());
+		misses.clear();
+		assertEquals(0, misses.count());
+	}
+
 }
