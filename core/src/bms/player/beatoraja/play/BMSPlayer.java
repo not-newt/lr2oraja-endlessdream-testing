@@ -70,7 +70,8 @@ public class BMSPlayer extends MainState {
 
 	private final FloatArray[] gaugelog;
 
-	private int playspeed = 100;
+	// also read by the judge and background-sound threads (getLivePlayMicroTime)
+	private volatile int playspeed = 100;
 
 	/**
 	 * リプレイHS保存用 STATE READY時に保存
@@ -953,6 +954,28 @@ public class BMSPlayer extends MainState {
 
 	public int getPlaySpeed() {
 		return playspeed;
+	}
+
+	/**
+	 * Microseconds since TIMER_PLAY started, read from the clock now rather than from the start
+	 * of the current frame, for the judge and background-sound threads. Returns 0 while
+	 * TIMER_PLAY is off, like {@code timer.getNowMicroTime(TIMER_PLAY)}.
+	 * <p>
+	 * render() applies the play speed by moving TIMER_PLAY once per frame. Between frames this
+	 * advances at the same speed, so at a frame boundary it can step back slightly when the play
+	 * speed is not 100 (only possible in autoplay and replay). Callers should keep the largest
+	 * value they have seen.
+	 */
+	public long getLivePlayMicroTime() {
+		return livePlayMicroTime(timer.getMicroTimer(TIMER_PLAY), timer.getNowMicroTime(), timer.getLiveMicroTime(), playspeed);
+	}
+
+	static long livePlayMicroTime(long playStart, long frameNow, long liveNow, int playspeed) {
+		if (playStart == Long.MIN_VALUE) {
+			return 0;
+		}
+		final long sinceFrame = Math.max(0, liveNow - frameNow);
+		return frameNow - playStart + sinceFrame * playspeed / 100;
 	}
 
 	public void input() {

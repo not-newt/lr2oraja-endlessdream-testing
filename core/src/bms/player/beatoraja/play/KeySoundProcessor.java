@@ -1,7 +1,6 @@
 package bms.player.beatoraja.play;
 
 import static bms.model.DecodeLog.State.WARNING;
-import static bms.player.beatoraja.skin.SkinProperty.TIMER_PLAY;
 
 import bms.model.DecodeLog;
 import com.badlogic.gdx.utils.Array;
@@ -78,8 +77,13 @@ public class KeySoundProcessor {
 			for (long time = starttime; p < timelines.length && timelines[p].getMicroTime() < time; p++)
 				;
 
+			long prevtime = Long.MIN_VALUE;
 			while (!stop) {
-				final long time = player.timer.getNowMicroTime(TIMER_PLAY);
+				// Read the play clock now rather than the value from the start of the current frame,
+				// so background sounds start on time instead of at the next frame.
+				// It never goes backwards (see BMSPlayer.getLivePlayMicroTime()).
+				final long time = Math.max(player.getLivePlayMicroTime(), prevtime);
+				prevtime = time;
 				float volume = player.getAdjustedVolume();
 				if (volume < 0) {
 					volume = config.getAudioConfig().getBgvolume();

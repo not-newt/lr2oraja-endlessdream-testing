@@ -196,7 +196,10 @@ class KeyInputProccessor {
 			long prevtime = -1;
 			while (!stop) {
 //				final long time = player.main.getNowTime(TIMER_PLAY);
-				final long mtime = player.timer.getNowMicroTime(TIMER_PLAY);
+				// Read the play clock now rather than the value from the start of the current frame,
+				// so judging, keysounds and misses are not held back until the next frame.
+				// It never goes backwards (see BMSPlayer.getLivePlayMicroTime()).
+				final long mtime = Math.max(player.getLivePlayMicroTime(), prevtime);
 				if (mtime != prevtime) {
 					// リプレイデータ再生
 					if (keylog != null) {
@@ -221,15 +224,17 @@ class KeyInputProccessor {
 					}
 
 					prevtime = mtime;
-				} else {
-					try {
-						sleep(0, 500000);
-					} catch (InterruptedException e) {
-					}
 				}
 
 				if (mtime >= lasttime) {
 					break;
+				}
+
+				// The clock above changes on every pass, so pace the loop here instead of
+				// only sleeping when nothing changed.
+				try {
+					sleep(0, 500000);
+				} catch (InterruptedException e) {
 				}
 			}
 

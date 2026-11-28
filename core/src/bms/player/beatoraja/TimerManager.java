@@ -14,9 +14,10 @@ public class TimerManager {
 	/**
 	 * 状態の開始時間
 	 */
-	private long starttime;
+	// starttime and frozen are also read by the judge and background-sound threads (getLiveMicroTime)
+	private volatile long starttime;
 	private long nowmicrotime;
-	private boolean frozen = false;
+	private volatile boolean frozen = false;
 
 	public static final int timerCount = SkinProperty.TIMER_MAX + 1;
 	private final long[] timer = new long[timerCount];
@@ -44,6 +45,16 @@ public class TimerManager {
 
 	public long getNowMicroTime() {
 		return nowmicrotime;
+	}
+
+	/**
+	 * Microseconds since the current state started, read from the clock now.
+	 * {@link #getNowMicroTime()} only changes once per frame (in {@link #update()}); this is for
+	 * threads that run between frames, such as the judge and background-sound threads.
+	 * While timers are frozen it returns the frozen frame time, like {@link #getNowMicroTime()}.
+	 */
+	public long getLiveMicroTime() {
+		return frozen ? nowmicrotime : (System.nanoTime() - starttime) / 1000;
 	}
 
 	public long getNowMicroTime(int id) {
