@@ -34,15 +34,17 @@ import com.sun.jna.platform.win32.WinUser;
  * the next refresh that the frame can still make, and waits until {@link #lead} before it. The lead is the longest
  * time a frame took (until the GPU finished it) in the last {@value #COST_FRAMES} frames, plus
  * {@value #SAFETY_MS} ms. The driver needs some time between the GPU finishing a frame and the refresh (about
- * 0.7 ms measured on an Intel Arc 140V).</li>
+ * 0.7 ms measured on an Intel Arc 140V). Frames that took longer than a refresh (loading, a long pause) are left
+ * out, since they miss their refresh whatever the lead.</li>
  * <li>A frame whose GPU work finished less than {@value #LATE_MARGIN_MS} ms before its refresh counts as late: it
  * may be shown one refresh later, so the next frame skips that refresh. Otherwise two frames would be meant for the
  * same refresh and one would stay queued.</li>
  * <li>When pacing starts, {@value #DRAIN_REFRESHES} refreshes are skipped so that frames queued before are shown.
  * If {@code glfwSwapBuffers} has to wait, frames are still queued, and one refresh is skipped.</li>
  * </ul>
- * V-Sync stays on, so a frame that is late is shown one refresh later instead of tearing. When the refresh times are
- * not known (setup failed, or no refresh for a while), frames are not held back, which is plain V-Sync.
+ * V-Sync stays on, so a frame that is late is shown one refresh later instead of tearing. While frames are held back,
+ * libGDX's frame rate limit (Max FPS) is turned off. When the refresh times are not known (no refresh seen yet, or
+ * none for a while), frames are not held back and Max FPS applies again, which is plain V-Sync.
  * <p>
  * Only for the render thread.
  */
@@ -55,7 +57,7 @@ final class LowLatencyVsync {
 	/** time added to the longest frame cost */
 	static final double SAFETY_MS = 2.0;
 	private static final long SAFETY_NS = (long) (SAFETY_MS * 1_000_000);
-	/** a frame whose GPU work finished later than this before its refresh counts as late */
+	/** a frame whose GPU work finished less than this before its refresh counts as late */
 	static final double LATE_MARGIN_MS = 1.0;
 	private static final long LATE_MARGIN_NS = (long) (LATE_MARGIN_MS * 1_000_000);
 	/** refreshes skipped when pacing starts */
@@ -67,6 +69,8 @@ final class LowLatencyVsync {
 	private static final long MONITOR_CHECK_NS = 500_000_000L;
 
 	private final HWND hwnd;
+	/** Max FPS, used while frames are not held back */
+	private final int maxFps;
 	private final Thread vblankThread;
 	private volatile boolean running = true;
 	/** GDI device name of the monitor the window is on, read by the refresh thread */
@@ -88,8 +92,9 @@ final class LowLatencyVsync {
 	private int costCount;
 	private boolean paced;
 
-	private LowLatencyVsync(HWND hwnd) {
+	private LowLatencyVsync(HWND hwnd, int maxFps) {
 		this.hwnd = hwnd;
+		this.maxFps = maxFps;
 		checkMonitor(System.nanoTime());
 		vblankThread = new Thread(this::waitForVblanks, "Low-latency V-Sync");
 		vblankThread.setDaemon(true);
@@ -99,9 +104,10 @@ final class LowLatencyVsync {
 
 	/**
 	 * @param glfwWindow GLFW window handle
+	 * @param maxFps Max FPS, used while frames are not held back
 	 * @return null when not available (not Windows, or setup failed)
 	 */
-	static LowLatencyVsync create(long glfwWindow) {
+	static LowLatencyVsync create(long glfwWindow, int maxFps) {
 		if (!Platform.isWindows()) {
 			return null;
 		}
@@ -113,14 +119,17 @@ final class LowLatencyVsync {
 			}
 			// loads gdi32.dll now, so a failure falls back to plain V-Sync here
 			Kmt.INSTANCE.hashCode();
-			return new LowLatencyVsync(new HWND(new Pointer(h)));
+			return new LowLatencyVsync(new HWND(new Pointer(h)), maxFps);
 		} catch (Throwable e) {
 			logger.warn("Low-latency V-Sync unavailable: {}", e.toString());
 			return null;
 		}
 	}
 
-	/** Call right before the frame is rendered. May wait for up to about two refresh periods. */
+	/**
+	 * Call right before the frame is rendered. May wait for up to about four refresh periods when frames start to
+	 * be held back, otherwise up to about two.
+	 */
 	void beforeFrame() {
 		final long finishStart = System.nanoTime();
 		Gdx.gl.glFinish();
@@ -130,10 +139,16 @@ final class LowLatencyVsync {
 		final long p = period;
 		final long v = lastVblank;
 		final boolean known = p > 0 && v > 0 && now - v < 4 * p;
-		// the previous frame is complete now; if glFinish() did not wait, it was complete when it was handed over
-		final long done = now - finishStart > 200_000 ? now : renderEnd;
-		if (frameStart != 0 && known) {
-			costs[costIndex] = done - frameStart;
+		// The previous frame is complete now. If glFinish() did not wait, it was complete at some point before
+		// finishStart, so finishStart is used: the latest time it can have finished.
+		final long done = now - finishStart > 200_000 ? now : finishStart;
+		// glfwSwapBuffers() waited: frames are queued
+		final boolean queued = finishStart - renderEnd > Math.max(1_000_000, p / 4);
+		final long cost = done - frameStart;
+		// Left out: frames that took longer than a refresh, which miss it whatever the lead, and frames whose cost
+		// includes a wait in glfwSwapBuffers().
+		if (frameStart != 0 && known && !queued && cost <= p) {
+			costs[costIndex] = cost;
 			costIndex = (costIndex + 1) % COST_FRAMES;
 			costCount = Math.min(costCount + 1, COST_FRAMES);
 		}
@@ -141,6 +156,7 @@ final class LowLatencyVsync {
 			if (paced) {
 				logger.info("Low-latency V-Sync: refresh times not known, frames are not held back");
 				paced = false;
+				Gdx.graphics.setForegroundFPS(maxFps);
 			}
 			target = 0;
 			frameStart = now;
@@ -150,12 +166,12 @@ final class LowLatencyVsync {
 		if (!paced) {
 			logger.info("Low-latency V-Sync active ({} Hz)", String.format("%.2f", 1e9 / p));
 			paced = true;
+			// frames are timed by the refreshes now
+			Gdx.graphics.setForegroundFPS(0);
 			skip = DRAIN_REFRESHES;
 		} else if (target != 0) {
 			// may not have been ready in time: then it is shown one refresh later
 			final boolean late = done > target - LATE_MARGIN_NS;
-			// glfwSwapBuffers() waited: frames are queued
-			final boolean queued = finishStart - renderEnd > Math.max(1_000_000, p / 4);
 			if (late || queued) {
 				skip = 1;
 			}

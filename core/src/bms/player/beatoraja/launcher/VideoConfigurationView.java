@@ -46,6 +46,10 @@ public class VideoConfigurationView implements Initializable {
 
 		displayMode.getItems().setAll(Config.DisplayMode.values());
 		lowLatencyVsync.disableProperty().bind(vSync.selectedProperty().not());
+		// low-latency V-Sync is Windows only (LowLatencyVsync)
+		if (!System.getProperty("os.name", "").startsWith("Windows")) {
+			lowLatencyVsync.setVisible(false);
+		}
 		monitor.getItems().setAll(Arrays.stream(Lwjgl3ApplicationConfiguration.getMonitors()).map(monitor -> String.format("%s [%s, %s]", monitor.name, Integer.toString(monitor.virtualX), Integer.toString(monitor.virtualY))).toList());
     }
 
