@@ -75,8 +75,10 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
 
 	/** Reads the controller on the input polling thread (see DirectInputJoystick); null until set up, or when not available */
 	private DirectInputJoystick directInput;
-	/** set by the DirectInputJoystick setup thread */
+	/** set by the DirectInputJoystick setup thread; written while holding this */
 	private volatile DirectInputJoystick directInputReady;
+	/** true after close(); guarded by this */
+	private boolean closed;
 	private boolean directInputRequested;
 
     /**
@@ -140,11 +142,13 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
 		// On Windows read the controller directly (see DirectInputJoystick); the Controller state only updates once per frame.
 		if (!directInputRequested) {
 			directInputRequested = true;
-			DirectInputJoystick.openInBackground(controller, joystick -> directInputReady = joystick);
+			DirectInputJoystick.openInBackground(controller, this::directInputOpened);
 		}
 		if (directInputReady != null) {
-			directInput = directInputReady;
-			directInputReady = null;
+			synchronized (this) {
+				directInput = directInputReady;
+				directInputReady = null;
+			}
 		}
 		if (directInput != null && !directInput.update()) {
 			directInput.close();
@@ -221,6 +225,32 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
         float value = readAxis(axis_index);
         return plus ? value : -value;
     }
+
+	private synchronized void directInputOpened(DirectInputJoystick joystick) {
+		if (joystick != null && closed) {
+			joystick.close();
+		} else {
+			directInputReady = joystick;
+		}
+	}
+
+	/**
+	 * Closes the DirectInput reader, also one that is still being set up. Call on the input polling thread after the
+	 * last {@link #poll(long)}.
+	 */
+	void close() {
+		synchronized (this) {
+			closed = true;
+			if (directInputReady != null) {
+				directInputReady.close();
+				directInputReady = null;
+			}
+		}
+		if (directInput != null) {
+			directInput.close();
+			directInput = null;
+		}
+	}
 
 	private float readAxis(int axisCode) {
 		return directInput != null ? directInput.getAxis(axisCode) : controller.getAxis(axisCode);

@@ -4,6 +4,7 @@ import bms.player.beatoraja.*;
 
 import java.io.UnsupportedEncodingException;
 import java.util.Arrays;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.stream.Stream;
@@ -37,6 +38,8 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 	private KeyBoardInputProcesseor kbinput;
 
 	private volatile BMControllerInputProcessor[] bminput;
+	/** controllers taken out by removeController(), closed by the input polling thread in poll() */
+	private final ConcurrentLinkedQueue<BMControllerInputProcessor> removedControllers = new ConcurrentLinkedQueue<>();
 
 	private ControllerConfig[] currentControllerConfig;
 
@@ -115,6 +118,7 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 			}
 		}
 		bminput = updated;
+		removedControllers.add(target);
 	}
 
 	/**
@@ -568,6 +572,10 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 		kbinput.poll(now);
 		for (BMControllerInputProcessor controller : bminput) {
 			controller.poll(now);
+		}
+		// closed here, after their last poll, since only this thread uses their DirectInput reader
+		for (BMControllerInputProcessor removed; (removed = removedControllers.poll()) != null;) {
+			removed.close();
 		}
 	}
 

@@ -57,6 +57,8 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 	 * キーの最少入力間隔(ms)
 	 */
 	private int duration;
+	/** true for the key codes assigned to a lane (keys) */
+	private boolean[] laneKey = new boolean[256];
 
 	/** Windows key state reader for the lane keys, created on the first poll; null when not available */
 	private Win32KeyState win32KeyState;
@@ -76,6 +78,13 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 
 	public void setConfig(KeyboardConfig config) {
 		this.keys = config.getKeyAssign().clone();
+		final boolean[] laneKey = new boolean[256];
+		for (int key : keys) {
+			if (key >= 0 && key < laneKey.length) {
+				laneKey[key] = true;
+			}
+		}
+		this.laneKey = laneKey;
 		this.duration = config.getDuration();
 		this.control = new int[] { config.getStart(), config.getSelect() };
 		mouseScratchInput.setConfig(config);
@@ -128,19 +137,26 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 				}
 			}
 
+			// A key that is also a lane key is set by the lane loop above. Reading it from Gdx.input here as well
+			// would set it back until the next frame when the lane loop reads it with Win32KeyState.
 			final boolean startpressed = Gdx.input.isKeyPressed(control[0]);
-			if (startpressed != keystate[control[0]]) {
+			if (!isLaneKey(control[0]) && startpressed != keystate[control[0]]) {
 				keystate[control[0]] = startpressed;
 				this.bmsPlayerInputProcessor.startChanged(startpressed);
 			}
 			final boolean selectpressed = Gdx.input.isKeyPressed(control[1]);
-			if (selectpressed != keystate[control[1]]) {
+			if (!isLaneKey(control[1]) && selectpressed != keystate[control[1]]) {
 				keystate[control[1]] = selectpressed;
 				this.bmsPlayerInputProcessor.setSelectPressed(selectpressed);
 			}
 		}
 		
+		final boolean lanesRead = acceptInput && !textmode;
 		for (ControlKeys key : ControlKeys.values()) {
+			if (lanesRead && isLaneKey(key.keycode)) {
+				// set by the lane loop above, see start and select
+				continue;
+			}
 			final boolean pressed = Gdx.input.isKeyPressed(key.keycode);
 			if (!(textmode && key.text) && pressed != keystate[key.keycode] && acceptInput) {
 				keystate[key.keycode] = pressed;
@@ -150,6 +166,11 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 		}
 		
 		mouseScratchInput.poll(microtime);
+	}
+
+	private boolean isLaneKey(int keycode) {
+		final boolean[] laneKey = this.laneKey;
+		return keycode >= 0 && keycode < laneKey.length && laneKey[keycode];
 	}
 
 	private int currentlyHeldModifiers() {

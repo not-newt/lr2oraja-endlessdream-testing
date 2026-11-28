@@ -41,7 +41,8 @@ import com.sun.jna.win32.StdCallLibrary;
  * The same applies again whenever the device has to be acquired again.
  * <p>
  * Finding the device can take more than a second (DirectInput lists all input devices), so it is set up on a
- * thread of its own; after that only the input polling thread uses it.
+ * thread of its own; after that only the input polling thread uses it. Controllers are set up one at a time, since
+ * they share one DirectInput object.
  */
 public final class DirectInputJoystick {
 
@@ -167,7 +168,7 @@ public final class DirectInputJoystick {
 		thread.start();
 	}
 
-	private static DirectInputJoystick open(Lwjgl3Controller glfw) {
+	private static synchronized DirectInputJoystick open(Lwjgl3Controller glfw) {
 		final long start = System.nanoTime();
 		Pointer device = null;
 		try {
