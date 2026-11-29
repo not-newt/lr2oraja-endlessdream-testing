@@ -228,6 +228,8 @@ public class MainLoader extends Application {
             }
             // vSync
             gdxConfig.useVsync(config.isVsync());
+            final boolean lowLatencyVsync = config.isVsync() && config.isLowLatencyVsync();
+            final int maxFps = config.getMaxFramePerSecond();
             gdxConfig.setIdleFPS(config.getMaxFramePerSecond());
             gdxConfig.setForegroundFPS(config.getMaxFramePerSecond());
             gdxConfig.setTitle(MainController.getVersion());
@@ -238,6 +240,8 @@ public class MainLoader extends Application {
 			//new Lwjgl3Application(main, gdxConfig);
 			Graphics.DisplayMode finalGdxDisplayMode = gdxDisplayMode;
 			new Lwjgl3Application(new ApplicationListener() {
+				private LowLatencyVsync lowLatency;
+
 				public void resume() {
 					main.resume();
 				}
@@ -247,8 +251,15 @@ public class MainLoader extends Application {
 				}
 
 				public void render() {
+                    if (lowLatency != null) {
+                        // outside the "render" measurement, since it waits for the refresh
+                        lowLatency.beforeFrame();
+                    }
                     try (var perf = PerformanceMetrics.get().Watch("render")) {
                         main.render();
+                        if (lowLatency != null) {
+                            lowLatency.afterFrame();
+                        }
                     }
                 }
 
@@ -257,6 +268,9 @@ public class MainLoader extends Application {
 				}
 
 				public void dispose() {
+					if (lowLatency != null) {
+						lowLatency.dispose();
+					}
 					main.dispose();
 				}
 
@@ -266,6 +280,9 @@ public class MainLoader extends Application {
 					main.create();
 					if (displaymode == Config.DisplayMode.FULLSCREEN) {
 						Gdx.graphics.setFullscreenMode(finalGdxDisplayMode);
+					}
+					if (lowLatencyVsync) {
+						lowLatency = LowLatencyVsync.create(((Lwjgl3Graphics) Gdx.graphics).getWindow().getWindowHandle(), maxFps);
 					}
 				}
 			}, gdxConfig);

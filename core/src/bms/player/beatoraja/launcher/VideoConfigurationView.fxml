@@ -9,6 +9,7 @@
 <?import java.lang.String?>
 
 <?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
 <?import javafx.collections.FXCollections?>
 <?import java.net.URL?>
 <?import javafx.scene.control.ScrollPane?>
@@ -26,7 +27,12 @@
         <ComboBox fx:id="monitor" GridPane.rowIndex="3" GridPane.columnIndex="1"/>
 
         <Label text="%VSYNC" GridPane.rowIndex="4" GridPane.columnIndex="0" styleClass="optionLabel"/>
-        <CheckBox fx:id="vSync" mnemonicParsing="false" GridPane.rowIndex="4" GridPane.columnIndex="1"/>
+        <HBox spacing="16" GridPane.rowIndex="4" GridPane.columnIndex="1">
+            <CheckBox fx:id="vSync" mnemonicParsing="false"/>
+            <CheckBox fx:id="lowLatencyVsync" mnemonicParsing="false" text="%LOW_LATENCY_VSYNC">
+                <tooltip><Tooltip text="%LOW_LATENCY_VSYNC_TOOLTIP"/></tooltip>
+            </CheckBox>
+        </HBox>
 
         <Label text="%MAXFPS" GridPane.rowIndex="5" GridPane.columnIndex="0" styleClass="optionLabel"/>
         <NumericSpinner fx:id="maxFps" editable="true" GridPane.rowIndex="5" GridPane.columnIndex="1">

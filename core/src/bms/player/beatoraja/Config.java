@@ -59,6 +59,11 @@ public class Config implements Validatable {
 	 */
 	private boolean vsync;
 	/**
+	 * With V-Sync: start each frame shortly before the refresh it is shown at, so frames do not queue up
+	 * (Windows only, see LowLatencyVsync)
+	 */
+	private boolean lowLatencyVsync;
+	/**
 	 * 解像度
 	 */
 	private Resolution resolution = HD;
@@ -344,6 +349,14 @@ public class Config implements Validatable {
 
 	public void setVsync(boolean vsync) {
 		this.vsync = vsync;
+	}
+
+	public boolean isLowLatencyVsync() {
+		return lowLatencyVsync;
+	}
+
+	public void setLowLatencyVsync(boolean lowLatencyVsync) {
+		this.lowLatencyVsync = lowLatencyVsync;
 	}
 
 	public int getBga() {

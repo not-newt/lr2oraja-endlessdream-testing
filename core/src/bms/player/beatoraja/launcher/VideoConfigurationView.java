@@ -29,6 +29,8 @@ public class VideoConfigurationView implements Initializable {
 
 	@FXML
 	private CheckBox vSync;
+	@FXML
+	private CheckBox lowLatencyVsync;
 
 	@FXML
 	private Spinner<Integer> maxFps;
@@ -43,6 +45,11 @@ public class VideoConfigurationView implements Initializable {
 		updateResolutions();
 
 		displayMode.getItems().setAll(Config.DisplayMode.values());
+		lowLatencyVsync.disableProperty().bind(vSync.selectedProperty().not());
+		// low-latency V-Sync is Windows only (LowLatencyVsync)
+		if (!System.getProperty("os.name", "").startsWith("Windows")) {
+			lowLatencyVsync.setVisible(false);
+		}
 		monitor.getItems().setAll(Arrays.stream(Lwjgl3ApplicationConfiguration.getMonitors()).map(monitor -> String.format("%s [%s, %s]", monitor.name, Integer.toString(monitor.virtualX), Integer.toString(monitor.virtualY))).toList());
     }
 
@@ -50,6 +57,7 @@ public class VideoConfigurationView implements Initializable {
 		displayMode.setValue(config.getDisplaymode());
 		resolution.setValue(config.getResolution());
 		vSync.setSelected(config.isVsync());
+		lowLatencyVsync.setSelected(config.isLowLatencyVsync());
 		monitor.setValue(config.getMonitorName());
 		bgaOp.getSelectionModel().select(config.getBga());
 		bgaExpand.getSelectionModel().select(config.getBgaExpand());
@@ -64,6 +72,7 @@ public class VideoConfigurationView implements Initializable {
 		config.setResolution(resolution.getValue());
 		config.setDisplaymode(displayMode.getValue());
 		config.setVsync(vSync.isSelected());
+		config.setLowLatencyVsync(lowLatencyVsync.isSelected());
 		config.setMonitorName(monitor.getValue());
 		config.setBga(bgaOp.getSelectionModel().getSelectedIndex());
 		config.setBgaExpand(bgaExpand.getSelectionModel().getSelectedIndex());
