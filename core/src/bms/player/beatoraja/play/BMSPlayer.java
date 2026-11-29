@@ -70,7 +70,10 @@ public class BMSPlayer extends MainState {
 
 	private final FloatArray[] gaugelog;
 
-	private int playspeed = 100;
+	// also read by the background-sound thread (KeySoundProcessor)
+	private volatile int playspeed = 100;
+	/** play time for the judge and background-sound threads (getLivePlayMicroTime) */
+	private final LivePlayClock liveClock = new LivePlayClock();
 
 	/**
 	 * リプレイHS保存用 STATE READY時に保存
@@ -752,9 +755,8 @@ public class BMSPlayer extends MainState {
 			// プレイ
 			case STATE_PLAY -> {
 				final long deltatime = micronow - prevtime;
-				final long deltaplay = deltatime * (100 - playspeed) / 100;
 				PracticeProperty property = practice.getPracticeProperty();
-				timer.setMicroTimer(TIMER_PLAY, timer.getMicroTimer(TIMER_PLAY) + deltaplay);
+				timer.setMicroTimer(TIMER_PLAY, liveClock.movePlayTimer(timer.getMicroTimer(TIMER_PLAY), deltatime));
 
 				rhythm.update(this, deltatime, lanerender.getNowBPM(), property.freq);
 
@@ -942,6 +944,7 @@ public class BMSPlayer extends MainState {
 		}
 
 		prevtime = micronow;
+		liveClock.endFrame(micronow, timer.getMicroTimer(TIMER_PLAY), playspeed);
 	}
 
 	public void setPlaySpeed(int playspeed) {
@@ -953,6 +956,20 @@ public class BMSPlayer extends MainState {
 
 	public int getPlaySpeed() {
 		return playspeed;
+	}
+
+	/**
+	 * Microseconds since TIMER_PLAY started, read from the clock now rather than from the start
+	 * of the current frame, for the judge and background-sound threads. Returns 0 while
+	 * TIMER_PLAY is off, like {@code timer.getNowMicroTime(TIMER_PLAY)}.
+	 * <p>
+	 * It continues from the frame time and TIMER_PLAY that render() stored at the end of the last
+	 * frame (see {@link LivePlayClock}). Callers should keep the largest value they have seen: at a
+	 * frame boundary it can step back by a microsecond (rounding), or by more when the play speed
+	 * was changed (only possible in autoplay and replay).
+	 */
+	public long getLivePlayMicroTime() {
+		return liveClock.now(timer.getLiveMicroTime());
 	}
 
 	public void input() {
