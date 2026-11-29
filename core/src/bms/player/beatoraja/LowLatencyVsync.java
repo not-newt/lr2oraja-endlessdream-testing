@@ -47,7 +47,10 @@ import com.sun.jna.platform.win32.WinUser;
  * This is detected ({@link ShownDetector}), and then whether a frame was shown at its refresh is known: a frame that
  * missed it is seen directly. When now and then a frame missed its refresh although it was ready at least
  * {@value #LATE_MARGIN_MS} ms before it, the driver needs more time, and the lead is raised ({@link ExtraSafety}). It is
- * lowered again after a while without such frames.</li>
+ * lowered again after a while without such frames. With such drivers, no frames can be queued, so a wait in
+ * {@code glfwSwapBuffers} does not leave a refresh out, and the next refresh is tried even when {@code glFinish()}
+ * returned too late for the lead: it returns a little after the refresh, and with a long lead the next frame would
+ * otherwise miss every other refresh.</li>
  * <li>With drivers that do not wait (the Intel Arc 140V measured), a frame that was ready less than
  * {@value #LATE_MARGIN_MS} ms before its refresh counts as late, since it may be shown one refresh later.</li>
  * <li>When the window is not fullscreen, Windows' compositor builds an image of the desktop after each refresh and
@@ -274,6 +277,8 @@ final class LowLatencyVsync {
 			skip = DRAIN_REFRESHES;
 		} else if (target != 0) {
 			final boolean late;
+			// glFinish() waited until the previous frame was shown
+			final boolean seen = !prevComposited && usedFinish && shown.isKnown();
 			if (!prevComposited) {
 				// only frames ready well before their refresh tell whether glFinish() waited until they were shown
 				if (usedFinish && gpuDone != 0 && ready < target - READY_EARLY_NS
@@ -286,10 +291,12 @@ final class LowLatencyVsync {
 					}
 				}
 			}
-			if (!prevComposited && usedFinish && shown.isKnown()) {
+			if (seen) {
 				// glFinish() returned when the previous frame was shown
 				late = missedRefresh(now, target, p);
-				recentMisses.add(late);
+				// only frames that were ready in time tell about the driver or the compositor; a slow frame misses
+				// its refresh anyway
+				recentMisses.add(late && target - ready >= LATE_MARGIN_NS);
 				if (late) {
 					summaryMissed++;
 					missed(now, target - ready);
@@ -304,7 +311,9 @@ final class LowLatencyVsync {
 			if (queued) {
 				summaryQueued++;
 			}
-			if (late || queued) {
+			// When glFinish() waits until frames are shown, no frames can be queued, so a wait in glfwSwapBuffers()
+			// (or in what runs between frames) is no reason to leave a refresh out.
+			if (late || (queued && !seen)) {
 				skip = 1;
 			}
 			summaryFrames++;
@@ -321,7 +330,12 @@ final class LowLatencyVsync {
 		}
 		final long lead = lead(p);
 		summary(now, p, lead);
-		target = targetVblank(now, v, p, lead, target, skip);
+		// When glFinish() waits until frames are shown, it returns a little after the refresh, which with a long lead
+		// can already be past the lead before the next refresh; that refresh would be left out every time (half the
+		// refresh rate on a GTX 1070 in the select screen). A missed refresh is seen with such drivers, so the next
+		// refresh is tried as long as 1 ms (MIN_LEAD_NS) is left, starting the frame right away.
+		final boolean tryLate = !frameComposited && shown.isKnown();
+		target = targetVblank(now, v, p, tryLate ? Math.min(lead, MIN_LEAD_NS) : lead, target, skip);
 		waitUntil(target - lead);
 		frameStart = System.nanoTime();
 	}

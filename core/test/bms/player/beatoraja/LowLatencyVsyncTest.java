@@ -28,6 +28,16 @@ class LowLatencyVsyncTest {
 	}
 
 	@Test
+	void triesTheNextRefreshWhenLittleTimeIsNeeded() {
+		// 120 Hz; the previous frame was shown at 100 ms, glFinish() returned at 101.5 ms
+		final long p = 8_333_333;
+		// with a 7 ms lead, the next refresh would have needed the frame to start at 101.33 ms: left out
+		assertEquals(100 * MS + 2 * p, LowLatencyVsync.targetVblank(101_500_000, 100 * MS, p, 7 * MS, 100 * MS, 0));
+		// with only 1 ms needed, it is tried
+		assertEquals(100 * MS + p, LowLatencyVsync.targetVblank(101_500_000, 100 * MS, p, 1 * MS, 100 * MS, 0));
+	}
+
+	@Test
 	void skipsRefreshes() {
 		// previous frame meant for 106 ms was late: it is shown at 112 ms, so the next frame is meant for 118 ms
 		assertEquals(118 * MS, LowLatencyVsync.targetVblank(107 * MS, 106 * MS, P, 2 * MS, 106 * MS, 1));
