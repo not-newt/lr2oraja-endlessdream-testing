@@ -4,6 +4,7 @@ package bms.player.beatoraja.input;
 import java.util.Arrays;
 
 import bms.player.beatoraja.PlayModeConfig.ControllerConfig;
+import bms.player.beatoraja.controller.DirectInputJoystick;
 import com.badlogic.gdx.controllers.Controller;
 
 /**
@@ -72,6 +73,14 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
 	 */
 	AnalogScratchAlgorithm[] analogScratchAlgorithm = null;
 
+	/** Reads the controller on the input polling thread (see DirectInputJoystick); null until set up, or when not available */
+	private DirectInputJoystick directInput;
+	/** set by the DirectInputJoystick setup thread; written while holding this */
+	private volatile DirectInputJoystick directInputReady;
+	/** true after close(); guarded by this */
+	private boolean closed;
+	private boolean directInputRequested;
+
     /**
      * tick: 皿の最小の動き
      * INFINITAS, DAO, YuanCon -> 0.00787
@@ -129,17 +138,33 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
 
 	public void poll(final long microtime) {
 		if (!enabled) return;
+
+		// On Windows read the controller directly (see DirectInputJoystick); the Controller state only updates once per frame.
+		if (!directInputRequested) {
+			directInputRequested = true;
+			DirectInputJoystick.openInBackground(controller, this::directInputOpened);
+		}
+		if (directInputReady != null) {
+			synchronized (this) {
+				directInput = directInputReady;
+				directInputReady = null;
+			}
+		}
+		if (directInput != null && !directInput.update()) {
+			directInput.close();
+			directInput = null;
+		}
 	
 		// AXISの更新
 		for (int i = 0; i < AXIS_LENGTH ; i++) {
-			axis[i] = controller.getAxis(i);
+			axis[i] = readAxis(i);
 		}
 
 		for (int button = 0; button < buttonstate.length; button++) {
 			if (microtime >= buttontime[button] + duration * 1000) {
 				final boolean prev = buttonstate[button];
 				if (button <= BMKeys.BUTTON_32) {
-					buttonstate[button] = controller.getButton(button);
+					buttonstate[button] = readButton(button);
                 } else {
                     if (jkoc) {
                         if (button == BMKeys.AXIS1_PLUS) {
@@ -197,9 +222,43 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
         // assume isAnalog(button) == true.
         int axis_index = (button - BMKeys.AXIS1_PLUS)/2;
         boolean plus = (button - BMKeys.AXIS1_PLUS)%2 == 0;
-        float value = controller.getAxis(axis_index);
+        float value = readAxis(axis_index);
         return plus ? value : -value;
     }
+
+	private synchronized void directInputOpened(DirectInputJoystick joystick) {
+		if (joystick != null && closed) {
+			joystick.close();
+		} else {
+			directInputReady = joystick;
+		}
+	}
+
+	/**
+	 * Closes the DirectInput reader, also one that is still being set up. Call on the input polling thread after the
+	 * last {@link #poll(long)}.
+	 */
+	void close() {
+		synchronized (this) {
+			closed = true;
+			if (directInputReady != null) {
+				directInputReady.close();
+				directInputReady = null;
+			}
+		}
+		if (directInput != null) {
+			directInput.close();
+			directInput = null;
+		}
+	}
+
+	private float readAxis(int axisCode) {
+		return directInput != null ? directInput.getAxis(axisCode) : controller.getAxis(axisCode);
+	}
+
+	private boolean readButton(int buttonCode) {
+		return directInput != null ? directInput.getButton(buttonCode) : controller.getButton(buttonCode);
+	}
 
     public static int computeAnalogDiff(float oldValue, float newValue) {
         float analogDiff = newValue - oldValue;

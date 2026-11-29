@@ -22,6 +22,8 @@ public class Lwjgl3Controller implements Controller {
 //	final byte[] hatState;
 	final Vector3 zero = new Vector3(0, 0, 0);
 	final String name;
+	/** GLFW's joystick GUID, used by DirectInputJoystick to find the device */
+	final String guid;
 	
 	public Lwjgl3Controller(Lwjgl3ControllerManager manager, int index) {
 		this.manager = manager;
@@ -30,6 +32,7 @@ public class Lwjgl3Controller implements Controller {
 		this.buttonState = new boolean[GLFW.glfwGetJoystickButtons(index).limit()];
 //		this.hatState = new byte[GLFW.glfwGetJoystickHats(index).limit()];
 		this.name = GLFW.glfwGetJoystickName(index);
+		this.guid = GLFW.glfwGetJoystickGUID(index);
 	}
 	
 	void pollState() {

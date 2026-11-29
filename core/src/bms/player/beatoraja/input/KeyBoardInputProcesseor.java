@@ -57,6 +57,12 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 	 * キーの最少入力間隔(ms)
 	 */
 	private int duration;
+	/** true for the key codes assigned to a lane (keys) */
+	private boolean[] laneKey = new boolean[256];
+
+	/** Windows key state reader for the lane keys, created on the first poll; null when not available */
+	private Win32KeyState win32KeyState;
+	private boolean win32KeyStateTried;
 
 	public KeyBoardInputProcesseor(BMSPlayerInputProcessor bmsPlayerInputProcessor, KeyboardConfig config, Resolution resolution) {
 		super(bmsPlayerInputProcessor, Type.KEYBOARD);
@@ -72,6 +78,7 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 
 	public void setConfig(KeyboardConfig config) {
 		this.keys = config.getKeyAssign().clone();
+		this.laneKey = laneKeyTable(keys);
 		this.duration = config.getDuration();
 		this.control = new int[] { config.getStart(), config.getSelect() };
 		mouseScratchInput.setConfig(config);
@@ -101,12 +108,21 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 		// NOTE: For further dev came here, it's better to wrap this variable instead of
 		// accessing imgui menu's field directly
         boolean acceptInput = !SkinWidgetManager.focus;
+		// Lane keys: on Windows read the current key state directly (see Win32KeyState); Gdx.input only updates once
+		// per frame. Updated on every poll, also while the lane keys are not read, so that it sees every focus change.
+		if (!win32KeyStateTried) {
+			win32KeyStateTried = true;
+			win32KeyState = Win32KeyState.create();
+		}
+		if (win32KeyState != null) {
+			win32KeyState.update();
+		}
 		if (acceptInput && !textmode) {
 			for (int i = 0; i < keys.length; i++) {
 				if(keys[i] < 0) {
 					continue;
 				}
-				final boolean pressed = Gdx.input.isKeyPressed(keys[i]);
+				final boolean pressed = win32KeyState != null ? win32KeyState.isPressed(keys[i]) : Gdx.input.isKeyPressed(keys[i]);
 				if (pressed != keystate[keys[i]] && microtime >= keytime[keys[i]] + duration * 1000) {
 					keystate[keys[i]] = pressed;
 					keytime[keys[i]] = microtime;
@@ -115,19 +131,26 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 				}
 			}
 
+			// A key that is also a lane key is set by the lane loop above. Reading it from Gdx.input here as well
+			// would set it back until the next frame when the lane loop reads it with Win32KeyState.
 			final boolean startpressed = Gdx.input.isKeyPressed(control[0]);
-			if (startpressed != keystate[control[0]]) {
+			if (!isLaneKey(control[0]) && startpressed != keystate[control[0]]) {
 				keystate[control[0]] = startpressed;
 				this.bmsPlayerInputProcessor.startChanged(startpressed);
 			}
 			final boolean selectpressed = Gdx.input.isKeyPressed(control[1]);
-			if (selectpressed != keystate[control[1]]) {
+			if (!isLaneKey(control[1]) && selectpressed != keystate[control[1]]) {
 				keystate[control[1]] = selectpressed;
 				this.bmsPlayerInputProcessor.setSelectPressed(selectpressed);
 			}
 		}
 		
+		final boolean lanesRead = acceptInput && !textmode;
 		for (ControlKeys key : ControlKeys.values()) {
+			if (lanesRead && isLaneKey(key.keycode)) {
+				// set by the lane loop above, see start and select
+				continue;
+			}
 			final boolean pressed = Gdx.input.isKeyPressed(key.keycode);
 			if (!(textmode && key.text) && pressed != keystate[key.keycode] && acceptInput) {
 				keystate[key.keycode] = pressed;
@@ -137,6 +160,25 @@ public class KeyBoardInputProcesseor extends BMSPlayerInputDevice implements Inp
 		}
 		
 		mouseScratchInput.poll(microtime);
+	}
+
+	private boolean isLaneKey(int keycode) {
+		return isLaneKey(laneKey, keycode);
+	}
+
+	/** @return for each key code 0 to 255, whether it is assigned to a lane in {@code keys} (-1: not assigned) */
+	static boolean[] laneKeyTable(int[] keys) {
+		final boolean[] table = new boolean[256];
+		for (int key : keys) {
+			if (key >= 0 && key < table.length) {
+				table[key] = true;
+			}
+		}
+		return table;
+	}
+
+	static boolean isLaneKey(boolean[] table, int keycode) {
+		return keycode >= 0 && keycode < table.length && table[keycode];
 	}
 
 	private int currentlyHeldModifiers() {
