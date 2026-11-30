@@ -158,6 +158,120 @@ class LowLatencyVsyncTest {
 	}
 
 	@Test
+	void vsyncIsInEffectWhenFramesDoNotOutrunTheRefreshes() {
+		// 165 Hz, 0.5 s: 82 refreshes
+		assertFalse(LowLatencyVsync.vsyncNotInEffect(82, 82));
+		// a few frames the driver queues
+		assertFalse(LowLatencyVsync.vsyncNotInEffect(86, 82));
+		// a PC that cannot keep up with the refresh rate cannot be told apart: taken as V-Sync on
+		assertFalse(LowLatencyVsync.vsyncNotInEffect(60, 82));
+		// 500 Hz: 250 refreshes
+		assertFalse(LowLatencyVsync.vsyncNotInEffect(253, 250));
+		assertFalse(LowLatencyVsync.vsyncNotInEffect(283, 250));
+		// no refreshes: nothing to compare with
+		assertFalse(LowLatencyVsync.vsyncNotInEffect(500, 0));
+	}
+
+	@Test
+	void vsyncIsNotInEffectWhenFramesOutrunTheRefreshes() {
+		// 165 Hz, a 1000 fps cap: 500 frames in 0.5 s
+		assertTrue(LowLatencyVsync.vsyncNotInEffect(500, 82));
+		// 500 Hz, a PC that renders 600 fps
+		assertTrue(LowLatencyVsync.vsyncNotInEffect(300, 250));
+		assertTrue(LowLatencyVsync.vsyncNotInEffect(284, 250));
+	}
+
+	@Test
+	void lateMarginIsAQuarterOfThePeriodAbove250Hz() {
+		// 250 Hz and below: 1 ms, as before
+		assertEquals(1 * MS, LowLatencyVsync.lateMargin(1_000_000_000L / 60));
+		assertEquals(1 * MS, LowLatencyVsync.lateMargin(1_000_000_000L / 165));
+		assertEquals(1 * MS, LowLatencyVsync.lateMargin(1_000_000_000L / 240));
+		assertEquals(1 * MS, LowLatencyVsync.lateMargin(4 * MS));
+		// 360 Hz: 0.69 ms; 500 Hz: 0.5 ms
+		assertEquals(694_444, LowLatencyVsync.lateMargin(1_000_000_000L / 360));
+		assertEquals(500_000, LowLatencyVsync.lateMargin(2 * MS));
+	}
+
+	@Test
+	void capIsARefreshPeriodPlusAMargin() {
+		// 500 Hz: 2.28 ms, 439 fps
+		assertEquals(2_277_778, LowLatencyVsync.capInterval(500, 1000));
+		assertEquals(2_277_778, LowLatencyVsync.capInterval(500, 0));
+		assertEquals(439, (int) (1e9 / LowLatencyVsync.capInterval(500, 0)));
+		// 144 Hz: 138 fps
+		assertEquals(138, (int) (1e9 / LowLatencyVsync.capInterval(144, 0)));
+		// a lower Max FPS
+		assertEquals(8_333_333, LowLatencyVsync.capInterval(144, 120));
+	}
+
+	@Test
+	void periodIsTheMedianSoMissedRefreshesDoNotChangeIt() {
+		final long[] intervals = new long[15];
+		final long[] sorted = new long[15];
+		// 500 Hz, the refresh thread missed 7 of 15 refreshes (each one makes an interval of two periods)
+		for (int i = 0; i < intervals.length; i++) {
+			intervals[i] = i % 2 == 0 ? 2 * MS + 10_000 : 4 * MS;
+		}
+		assertEquals(2 * MS + 10_000, LowLatencyVsync.medianPeriod(intervals, sorted));
+		// the intervals are left as they are
+		assertEquals(4 * MS, intervals[1]);
+	}
+
+	@Test
+	void fixedRefreshRateIsNotTakenAsVariable() {
+		final LowLatencyVsync.VrrDetector vrr = new LowLatencyVsync.VrrDetector();
+		// 165 Hz measured as 164.74 Hz for 10 s
+		for (long t = 0; t < 10_000 * MS; t += 6 * MS) {
+			assertFalse(vrr.update(t, 6_070_000, 165, false));
+		}
+		// display mode not known
+		for (long t = 0; t < 10_000 * MS; t += 6 * MS) {
+			assertFalse(vrr.update(t, 3 * MS, 0, false));
+		}
+	}
+
+	@Test
+	void variableRefreshRateIsSeenWhenTheRateStaysLowForASecond() {
+		final LowLatencyVsync.VrrDetector vrr = new LowLatencyVsync.VrrDetector();
+		// 500 Hz monitor, 420 Hz measured for 0.9 s, then 500 Hz again: not taken as variable
+		long t = 0;
+		for (; t < 900 * MS; t += 2 * MS) {
+			assertFalse(vrr.update(t, 2_380_952, 500, false));
+		}
+		assertFalse(vrr.update(t, 2 * MS, 500, false));
+		// 420 Hz for a second
+		final long start = t + 2 * MS;
+		boolean changed = false;
+		for (t = start; t < start + 1_100 * MS && !changed; t += 2 * MS) {
+			changed = vrr.update(t, 2_380_952, 500, false);
+		}
+		assertTrue(changed);
+		assertTrue(t - start >= 1_000 * MS, "after " + (t - start) / MS + " ms");
+	}
+
+	@Test
+	void cappedFramesStayCappedUntilTheRateMatchesTheMonitor() {
+		final LowLatencyVsync.VrrDetector vrr = new LowLatencyVsync.VrrDetector();
+		// capped at 439 fps on a 500 Hz monitor: the refreshes follow the frames
+		for (long t = 0; t < 10_000 * MS; t += 2 * MS) {
+			assertFalse(vrr.update(t, 2_277_778, 500, true));
+		}
+		// 60 Hz monitor capped at 59 fps
+		for (long t = 0; t < 10_000 * MS; t += 17 * MS) {
+			assertFalse(vrr.update(t, LowLatencyVsync.capInterval(60, 0), 60, true));
+		}
+		// the monitor refreshes at its own rate again (G-Sync turned off): back to fixed after a second
+		boolean changed = false;
+		long t = 0;
+		for (; t < 1_100 * MS && !changed; t += 2 * MS) {
+			changed = vrr.update(t, 2_001_000, 500, true);
+		}
+		assertTrue(changed);
+		assertTrue(t >= 1_000 * MS);
+	}
+
+	@Test
 	void recentMissesCountsTheLast32Frames() {
 		final LowLatencyVsync.RecentMisses misses = new LowLatencyVsync.RecentMisses();
 		for (int i = 0; i < 40; i++) {

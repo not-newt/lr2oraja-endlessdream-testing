@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
 import com.sun.jna.Library;
 import com.sun.jna.Native;
 import com.sun.jna.Platform;
@@ -52,7 +53,8 @@ import com.sun.jna.platform.win32.WinUser;
  * returned too late for the lead: it returns a little after the refresh, and with a long lead the next frame would
  * otherwise miss every other refresh.</li>
  * <li>With drivers that do not wait (the Intel Arc 140V measured), a frame that was ready less than
- * {@value #LATE_MARGIN_MS} ms before its refresh counts as late, since it may be shown one refresh later.</li>
+ * {@value #LATE_MARGIN_MS} ms (above 250 Hz, a quarter of the refresh period) before its refresh counts as late, since
+ * it may be shown one refresh later.</li>
  * <li>When the window is not fullscreen, Windows' compositor builds an image of the desktop after each refresh and
  * shows it at the next one, so frames are shown one refresh after the refresh they are timed for. The previous
  * frame is waited for with a fence instead of {@code glFinish()}: with a driver whose {@code glFinish()} waits until
@@ -63,10 +65,19 @@ import com.sun.jna.platform.win32.WinUser;
  * same refresh and one would stay queued.</li>
  * <li>When pacing starts, {@value #DRAIN_REFRESHES} refreshes are skipped so that frames queued before are shown.
  * If {@code glfwSwapBuffers} has to wait, frames are still queued, and one refresh is skipped.</li>
+ * <li>Before frames are held back, they run freely for a moment to check that V-Sync is in effect: a graphics driver
+ * can turn it off whatever the game asks for. If frames come clearly faster than the refreshes, they are not held
+ * back ({@link #checkVsync}).</li>
+ * <li>With a variable refresh rate (G-Sync, FreeSync), the monitor refreshes when a frame arrives, so the refresh
+ * times follow the frames and there is nothing to time frames to. This is seen as a refresh rate that stays below the
+ * display mode's ({@link VrrDetector}). Frames are then capped a little below the monitor's refresh rate instead
+ * ({@link #capInterval}), so V-Sync never has to hold one back, and they still wait for the previous frame, so none
+ * queue up.</li>
  * </ul>
- * V-Sync stays on, so a frame that is late is shown one refresh later instead of tearing. While frames are held back,
- * libGDX's frame rate limit (Max FPS) is turned off. When the refresh times are not known (no refresh seen yet, or
- * none for a while), frames are not held back and Max FPS applies again, which is plain V-Sync.
+ * V-Sync stays on, so a frame that is late is shown one refresh later instead of tearing. While frames are held back
+ * or capped, libGDX's frame rate limit (Max FPS) is turned off. When the refresh times are not known (no refresh seen
+ * yet, or none for a while) and frames are not capped, or V-Sync is not in effect, frames are not held back and Max
+ * FPS applies again, which is plain V-Sync.
  * <p>
  * Every {@value #SUMMARY_SECONDS} s while frames are held back, a summary is logged: at INFO when there were late,
  * missed or queued frames, otherwise at DEBUG.
@@ -103,8 +114,25 @@ final class LowLatencyVsync {
 	private static final long MIN_LEAD_NS = 1_000_000;
 	/** number of refresh intervals the period is the median of */
 	private static final int PERIOD_SAMPLES = 15;
-	/** how often the render thread checks which monitor the window is on */
+	/** how often the render thread checks which monitor the window is on, and its refresh rate */
 	private static final long MONITOR_CHECK_NS = 500_000_000L;
+	/** how long frames run freely to check that V-Sync is in effect */
+	static final long VSYNC_CHECK_NS = 500_000_000L;
+	/** V-Sync checks at most: one after startup, and one once frames are fast (see checkVsync) */
+	static final int VSYNC_CHECKS = 2;
+	/** time from one V-Sync check to the next at least */
+	static final long VSYNC_RECHECK_NS = 5_000_000_000L;
+	/** with a variable refresh rate, added to the refresh period to get the time between frame starts (1/3600 s) */
+	static final long CAP_MARGIN_NS = 277_778;
+
+	/** V-Sync check: not done yet */
+	private static final int VSYNC_UNCHECKED = 0;
+	/** V-Sync check: frames run freely and are counted */
+	private static final int VSYNC_CHECKING = 1;
+	/** V-Sync check: V-Sync is in effect (or it could not be told) */
+	private static final int VSYNC_ON = 2;
+	/** V-Sync check: frames came faster than the refreshes, V-Sync is not in effect */
+	private static final int VSYNC_OFF = 3;
 
 	private final HWND hwnd;
 	/** Max FPS, used while frames are not held back */
@@ -121,6 +149,22 @@ final class LowLatencyVsync {
 	// render thread only
 	private WinUser.HMONITOR monitor;
 	private long monitorCheck;
+	/** refresh rate of the monitor's display mode in Hz, 0 when not known */
+	private int monitorHz;
+	/** Max FPS is turned off (frames are timed here, or run freely for the V-Sync check) */
+	private boolean maxFpsOff;
+	private int vsyncCheck = VSYNC_UNCHECKED;
+	private long vsyncCheckStart;
+	private int vsyncCheckFrames;
+	/** V-Sync checks done since the display mode changed */
+	private int vsyncChecks;
+	/** check again once frames take less than half a refresh period */
+	private boolean vsyncRecheck;
+	private long vsyncRecheckLooked;
+	private final long[] sortedCosts = new long[COST_FRAMES];
+	private final VrrDetector vrr = new VrrDetector();
+	/** the refreshes follow the frames (variable refresh rate): frames are capped instead of timed to refreshes */
+	private boolean capped;
 	private long frameStart;
 	private long renderEnd;
 	/** refresh the current frame is meant for, 0 when the frame was not held back */
@@ -160,6 +204,12 @@ final class LowLatencyVsync {
 	private LowLatencyVsync(HWND hwnd, int maxFps) {
 		this.hwnd = hwnd;
 		this.maxFps = maxFps;
+		try {
+			logger.info("Low-latency V-Sync: {} ({}, OpenGL {})", Gdx.gl.glGetString(GL20.GL_RENDERER),
+					Gdx.gl.glGetString(GL20.GL_VENDOR), Gdx.gl.glGetString(GL20.GL_VERSION));
+		} catch (Throwable e) {
+			// only for the log
+		}
 		gpu = GpuTimer.create();
 		if (gpu == null) {
 			logger.info("Low-latency V-Sync: no OpenGL timestamp queries, the GPU time of a frame is taken from glFinish()");
@@ -211,6 +261,16 @@ final class LowLatencyVsync {
 			wasFullscreen = fullscreen ? 1 : 0;
 			compositedFallback = false;
 			recentMisses.clear();
+			// whether V-Sync is in effect and whether the refresh rate is variable can differ between fullscreen and
+			// a window (driver settings), so both are checked again, and pacing starts over
+			vsyncCheck = VSYNC_UNCHECKED;
+			vsyncChecks = 0;
+			vsyncRecheck = false;
+			capped = false;
+			vrr.reset();
+			paced = false;
+			target = 0;
+			resetSummary();
 			if (fullscreen) {
 				logger.info("Low-latency V-Sync: fullscreen, frames are timed to be shown at the refresh they are ready before");
 			} else {
@@ -233,7 +293,9 @@ final class LowLatencyVsync {
 		}
 		final long now = System.nanoTime();
 		checkMonitor(now);
-		final long gpuDone = gpu != null ? gpu.read(frameStart, now) : 0;
+		// not while V-Sync is not in effect: not needed then, and at a high frame rate the timestamps can be taken as
+		// not matching the frames, which turns them off for good
+		final long gpuDone = gpu != null && vsyncCheck != VSYNC_OFF ? gpu.read(frameStart, now) : 0;
 
 		final long p = period;
 		final long v = lastVblank;
@@ -258,22 +320,75 @@ final class LowLatencyVsync {
 			costIndex = (costIndex + 1) % COST_FRAMES;
 			costCount = Math.min(costCount + 1, COST_FRAMES);
 		}
-		if (!known) {
-			if (paced) {
-				logger.info("Low-latency V-Sync: refresh times not known, frames are not held back");
-				paced = false;
-				Gdx.graphics.setForegroundFPS(maxFps);
-			}
+		if (vsyncCheck == VSYNC_OFF) {
+			// frames are not held back, Max FPS applies (see checkVsync)
 			target = 0;
 			frameStart = now;
 			return;
 		}
+		if (known && vsyncCheck == VSYNC_ON && vrr.update(now, p, monitorHz, capped)) {
+			capped = !capped;
+			if (capped) {
+				logger.info("Low-latency V-Sync: the refreshes follow the frames ({} Hz measured, the monitor runs at {} Hz), so the monitor has a variable refresh rate (G-Sync, FreeSync); frames are capped at {} fps instead of timed to refreshes",
+						String.format("%.2f", 1e9 / p), monitorHz, String.format("%.1f", 1e9 / capInterval(monitorHz, maxFps)));
+				paced = false;
+				resetSummary();
+			} else {
+				logger.info("Low-latency V-Sync: the refreshes are at the monitor's rate again ({} Hz measured, monitor {} Hz); frames are timed to refreshes",
+						String.format("%.2f", 1e9 / p), monitorHz);
+			}
+		}
+		if (capped) {
+			// The monitor shows a frame as soon as it is ready, so there is nothing to time. Frames start at most once
+			// per refresh period plus CAP_MARGIN_NS, so V-Sync never has to hold one back (or a lower Max FPS).
+			target = 0;
+			if (monitorHz > 0) {
+				setMaxFpsOff(true);
+				waitUntil(frameStart + capInterval(monitorHz, maxFps));
+			} else {
+				// the monitor's refresh rate is not known (for now): Max FPS
+				setMaxFpsOff(false);
+			}
+			frameStart = System.nanoTime();
+			return;
+		}
+		if (!known) {
+			if (paced) {
+				logger.info("Low-latency V-Sync: refresh times not known, frames are not held back");
+				paced = false;
+				resetSummary();
+			}
+			if (vsyncCheck == VSYNC_CHECKING) {
+				// starts again when the refresh times are known
+				vsyncCheck = VSYNC_UNCHECKED;
+			}
+			// a variable refresh rate has to be seen for a second without a gap
+			vrr.reset();
+			setMaxFpsOff(false);
+			target = 0;
+			frameStart = now;
+			return;
+		}
+		if (paced && recheckVsync(now, p)) {
+			logger.info("Low-latency V-Sync: frames are faster now, checking again whether V-Sync is in effect");
+			paced = false;
+			resetSummary();
+		}
+		if (vsyncCheck != VSYNC_ON) {
+			checkVsync(now, p);
+			if (vsyncCheck != VSYNC_ON) {
+				target = 0;
+				frameStart = now;
+				return;
+			}
+		}
 		int skip = 0;
 		if (!paced) {
-			logger.info("Low-latency V-Sync active ({} Hz)", String.format("%.2f", 1e9 / p));
+			logger.info("Low-latency V-Sync active ({} Hz, the monitor runs at {} Hz)", String.format("%.2f", 1e9 / p),
+					monitorHz);
 			paced = true;
 			// frames are timed by the refreshes now
-			Gdx.graphics.setForegroundFPS(0);
+			setMaxFpsOff(true);
 			skip = DRAIN_REFRESHES;
 		} else if (target != 0) {
 			final boolean late;
@@ -287,7 +402,7 @@ final class LowLatencyVsync {
 						logger.info("Low-latency V-Sync: glFinish() waits until a frame is shown, so missed refreshes are seen");
 					} else {
 						logger.info("Low-latency V-Sync: glFinish() does not wait until a frame is shown; frames ready less than {} ms before their refresh count as late",
-								LATE_MARGIN_MS);
+								String.format("%.2f", lateMargin(p) / 1e6));
 					}
 				}
 			}
@@ -303,7 +418,7 @@ final class LowLatencyVsync {
 				}
 			} else {
 				// may not have been ready in time: then it is shown one refresh later
-				late = ready > target - LATE_MARGIN_NS;
+				late = ready > target - lateMargin(p);
 				if (late) {
 					summaryLate++;
 				}
@@ -340,6 +455,121 @@ final class LowLatencyVsync {
 		frameStart = System.nanoTime();
 	}
 
+	/**
+	 * With V-Sync in effect, frames cannot come faster than the refreshes. Before frames are held back, they run freely
+	 * (Max FPS off) for {@value #VSYNC_CHECK_NS} ns and are counted. When there are clearly more frames than refreshes,
+	 * V-Sync is not in effect, for example because the graphics driver turns it off (NVIDIA Control Panel: Vertical
+	 * sync Off, or Fast Sync): holding frames back would then only lower the frame rate, so they are not held back and
+	 * Max FPS applies, until the display mode changes. Otherwise the frames may just have been as slow as the refreshes:
+	 * the first check runs right after startup, when the select screen may still be loading (at 165 Hz with V-Sync off,
+	 * 49 frames came in 82 refreshes once, 84 another time). So frames are held back, and the check runs once more when
+	 * they take less than half a refresh period ({@link #recheckVsync}): then without V-Sync they come at least twice as
+	 * fast as the refreshes, and the count tells. How long single frames took does not tell: with V-Sync, the Intel
+	 * driver makes glFinish() wait for about a refresh. A PC whose frames do not get that fast is taken as V-Sync on,
+	 * as before this check.
+	 */
+	private void checkVsync(long now, long p) {
+		if (vsyncCheck == VSYNC_UNCHECKED) {
+			vsyncCheck = VSYNC_CHECKING;
+			vsyncCheckStart = now;
+			vsyncCheckFrames = 0;
+			vrr.reset();
+			setMaxFpsOff(true);
+			return;
+		}
+		vsyncCheckFrames++;
+		if (now - vsyncCheckStart < VSYNC_CHECK_NS) {
+			return;
+		}
+		vsyncChecks++;
+		// from the time and the period rather than by counting refreshes, which the refresh thread can miss
+		final int refreshes = (int) ((now - vsyncCheckStart) / p);
+		if (vsyncNotInEffect(vsyncCheckFrames, refreshes)) {
+			vsyncCheck = VSYNC_OFF;
+			setMaxFpsOff(false);
+			logger.warn("Low-latency V-Sync: V-Sync is not in effect ({} frames in {} refreshes); the graphics driver may turn it off (NVIDIA Control Panel: Vertical sync). Frames are not timed to refreshes and Max FPS applies (each frame still waits until the previous one is done on the GPU)",
+					vsyncCheckFrames, refreshes);
+			return;
+		}
+		vsyncCheck = VSYNC_ON;
+		vsyncRecheck = vsyncChecks < VSYNC_CHECKS;
+		if (vsyncRecheck) {
+			logger.info("Low-latency V-Sync: V-Sync seems to be in effect ({} frames in {} refreshes); checked again once frames take less than half a refresh",
+					vsyncCheckFrames, refreshes);
+		} else {
+			logger.info("Low-latency V-Sync: V-Sync is in effect ({} frames in {} refreshes)", vsyncCheckFrames, refreshes);
+		}
+	}
+
+	/**
+	 * After the first V-Sync check, checks again once the frames take less than half a refresh period (the median of
+	 * the last {@value #COST_FRAMES}), so that without V-Sync they would come at least twice as fast as the refreshes.
+	 * Looked at once a second, at least {@value #VSYNC_RECHECK_NS} ns after the last check.
+	 *
+	 * @return true when a check starts with the next frame
+	 */
+	private boolean recheckVsync(long now, long p) {
+		if (!vsyncRecheck || costCount < COST_FRAMES || now - vsyncCheckStart < VSYNC_RECHECK_NS
+				|| now - vsyncRecheckLooked < 1_000_000_000L) {
+			return false;
+		}
+		vsyncRecheckLooked = now;
+		System.arraycopy(costs, 0, sortedCosts, 0, COST_FRAMES);
+		Arrays.sort(sortedCosts);
+		if (sortedCosts[COST_FRAMES / 2] >= p / 2) {
+			return false;
+		}
+		vsyncRecheck = false;
+		vsyncCheck = VSYNC_UNCHECKED;
+		return true;
+	}
+
+	/**
+	 * @param frames frames started in a time
+	 * @param refreshes refreshes in that time
+	 * @return true when there were clearly more frames than refreshes: V-Sync is not in effect
+	 */
+	static boolean vsyncNotInEffect(int frames, int refreshes) {
+		// with V-Sync, a few more frames than refreshes when the driver queues some
+		return refreshes > 0 && frames > refreshes + refreshes / 10 + 8;
+	}
+
+	/** Turns libGDX's frame rate limit (Max FPS) off while frames are timed here, and on again. */
+	private void setMaxFpsOff(boolean off) {
+		if (off != maxFpsOff) {
+			maxFpsOff = off;
+			Gdx.graphics.setForegroundFPS(off ? 0 : maxFps);
+		}
+	}
+
+	/**
+	 * Time between frame starts when the monitor has a variable refresh rate: its refresh period plus
+	 * {@value #CAP_MARGIN_NS} ns, so a frame never comes faster than the monitor can show it, which would make V-Sync
+	 * hold it back. This is the frame rate limit NVIDIA Reflex is reported to use with G-Sync and V-Sync (Hz * 3600 /
+	 * (Hz + 3600), 439 fps at 500 Hz, 138 fps at 144 Hz). Max FPS when that is lower.
+	 */
+	static long capInterval(int monitorHz, int maxFps) {
+		final long interval = 1_000_000_000L / monitorHz + CAP_MARGIN_NS;
+		return maxFps > 0 ? Math.max(interval, 1_000_000_000L / maxFps) : interval;
+	}
+
+	/**
+	 * How long before its refresh a frame has to be ready not to count as late, when whether it was shown is not known:
+	 * {@value #LATE_MARGIN_MS} ms, and a quarter of the period above 250 Hz (0.5 ms at 500 Hz). The lead is at most
+	 * the period minus 0.5 ms, so with the full margin a frame would have 0.5 ms at 500 Hz, and nearly every frame
+	 * would count as late and leave the next refresh out.
+	 */
+	static long lateMargin(long period) {
+		return Math.min(LATE_MARGIN_NS, period / 4);
+	}
+
+	private void resetSummary() {
+		summaryStart = 0;
+		summaryFrames = summarySlow = summaryLate = summaryMissed = summaryQueued = 0;
+		summaryLongest = 0;
+		summaryLeast = Long.MAX_VALUE;
+	}
+
 	/** A frame seen being shown missed its refresh; {@code margin}: how long before the refresh it was ready. */
 	private void missed(long now, long margin) {
 		if (recentMisses.count() >= COMPOSITED_MISSES) {
@@ -357,7 +587,7 @@ final class LowLatencyVsync {
 	/** Call right after the frame was rendered, before the buffers are swapped. */
 	void afterFrame() {
 		renderEnd = System.nanoTime();
-		if (gpu != null) {
+		if (gpu != null && vsyncCheck != VSYNC_OFF) {
 			gpu.mark();
 		}
 		if (frameComposited && syncSupported) {
@@ -469,10 +699,25 @@ final class LowLatencyVsync {
 	}
 
 	private void checkMonitor(long now) {
-		if (monitor != null && now - monitorCheck < MONITOR_CHECK_NS) {
+		// also when no monitor was found, so that a failing lookup is not repeated on every frame
+		if (monitorCheck != 0 && now - monitorCheck < MONITOR_CHECK_NS) {
 			return;
 		}
 		monitorCheck = now;
+		int hz = 0;
+		try {
+			hz = Gdx.graphics.getDisplayMode().refreshRate;
+		} catch (Throwable e) {
+			// not known: a variable refresh rate is not looked for
+		}
+		if (hz != monitorHz) {
+			monitorHz = hz;
+			if (hz > 0) {
+				logger.info("Low-latency V-Sync: the monitor runs at {} Hz", hz);
+			} else {
+				logger.info("Low-latency V-Sync: the monitor's refresh rate is not known");
+			}
+		}
 		final WinUser.HMONITOR m = User32.INSTANCE.MonitorFromWindow(hwnd, WinUser.MONITOR_DEFAULTTONEAREST);
 		if (m == null || (monitor != null && m.equals(monitor))) {
 			return;
@@ -543,9 +788,7 @@ final class LowLatencyVsync {
 					index = (index + 1) % PERIOD_SAMPLES;
 					count = Math.min(count + 1, PERIOD_SAMPLES);
 					if (count == PERIOD_SAMPLES) {
-						System.arraycopy(intervals, 0, sorted, 0, PERIOD_SAMPLES);
-						Arrays.sort(sorted);
-						period = sorted[PERIOD_SAMPLES / 2];
+						period = medianPeriod(intervals, sorted);
 					}
 				}
 				prev = now;
@@ -561,6 +804,19 @@ final class LowLatencyVsync {
 				sleep(100);
 			}
 		}
+	}
+
+	/**
+	 * The refresh period: the median of the last refresh intervals, so that a refresh the thread missed now and then
+	 * (an interval of two periods) does not change it.
+	 *
+	 * @param intervals the last {@value #PERIOD_SAMPLES} intervals
+	 * @param sorted scratch array of the same length
+	 */
+	static long medianPeriod(long[] intervals, long[] sorted) {
+		System.arraycopy(intervals, 0, sorted, 0, intervals.length);
+		Arrays.sort(sorted);
+		return sorted[sorted.length / 2];
 	}
 
 	/**
@@ -794,6 +1050,57 @@ final class LowLatencyVsync {
 
 		void clear() {
 			bits = 0;
+		}
+	}
+
+	/**
+	 * Tells whether the monitor refreshes when a frame arrives (a variable refresh rate: G-Sync, FreeSync) rather than
+	 * at its own rate. With a fixed refresh rate, the refresh rate measured is the one of the display mode (164.74 to
+	 * 164.91 Hz measured at 165 Hz), whatever the frames do. With a variable one, the refreshes follow the frames, so
+	 * once frames are held back or capped, the rate measured stays below the display mode's. The measured rate is the
+	 * median of several refresh intervals, so a refresh the refresh thread misses now and then does not lower it.
+	 */
+	static final class VrrDetector {
+		/** measured below this share of the display mode's rate: variable */
+		static final double BELOW = 0.97;
+		/** while capped, measured at least this share: fixed (capped frames come at most at 0.98 of it, at 60 Hz) */
+		static final double MATCH = 0.995;
+		/** for how long it has to stay so */
+		static final long HOLD_NS = 1_000_000_000L;
+
+		private boolean pending;
+		private long since;
+
+		/**
+		 * @param period refresh period measured
+		 * @param monitorHz refresh rate of the display mode, 0 when not known
+		 * @param variable whether the refresh rate is taken as variable now
+		 * @return true when that should change
+		 */
+		boolean update(long now, long period, int monitorHz, boolean variable) {
+			if (monitorHz <= 0 || period <= 0) {
+				pending = false;
+				return false;
+			}
+			final double ratio = 1e9 / period / monitorHz;
+			if (variable ? ratio < MATCH : ratio >= BELOW) {
+				pending = false;
+				return false;
+			}
+			if (!pending) {
+				pending = true;
+				since = now;
+				return false;
+			}
+			if (now - since < HOLD_NS) {
+				return false;
+			}
+			pending = false;
+			return true;
+		}
+
+		void reset() {
+			pending = false;
 		}
 	}
 
