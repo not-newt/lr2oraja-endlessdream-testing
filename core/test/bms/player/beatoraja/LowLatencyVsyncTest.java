@@ -106,6 +106,56 @@ class LowLatencyVsyncTest {
 	}
 
 	@Test
+	void glFinishThatDoesNotWaitIsRuledOutAfter100Frames() {
+		final LowLatencyVsync.ShownDetector shown = new LowLatencyVsync.ShownDetector();
+		for (int i = 0; i < LowLatencyVsync.ShownDetector.RULE_OUT_FRAMES - 1; i++) {
+			shown.update(false);
+			assertFalse(shown.isRuledOut());
+		}
+		shown.update(false);
+		assertTrue(shown.isRuledOut());
+		assertFalse(shown.isKnown());
+		// now and then returning at the refresh (a frame that was not ready before it) does not change it
+		for (int i = 0; i < 200; i++) {
+			shown.update(i % 50 == 0);
+			assertTrue(shown.isRuledOut());
+		}
+	}
+
+	@Test
+	void ruledOutIsTakenBackWhenGlFinishReturnsAtTheRefreshAgain() {
+		final LowLatencyVsync.ShownDetector shown = new LowLatencyVsync.ShownDetector();
+		for (int i = 0; i < 200; i++) {
+			shown.update(false);
+		}
+		assertTrue(shown.isRuledOut());
+		// a driver that does wait, taken as one that does not: after a few frames it is no longer ruled out, later known
+		int frames = 0;
+		while (shown.isRuledOut()) {
+			shown.update(true);
+			frames++;
+		}
+		assertTrue(frames <= 6, "after " + frames + " frames");
+		for (int i = 0; i < 200; i++) {
+			shown.update(true);
+		}
+		assertTrue(shown.isKnown());
+		assertFalse(shown.isRuledOut());
+	}
+
+	@Test
+	void waitingOrSometimesReturningAtTheRefreshIsNotRuledOut() {
+		final LowLatencyVsync.ShownDetector waits = new LowLatencyVsync.ShownDetector();
+		final LowLatencyVsync.ShownDetector sometimes = new LowLatencyVsync.ShownDetector();
+		for (int i = 0; i < 1000; i++) {
+			waits.update(true);
+			sometimes.update(i % 5 == 0);
+			assertFalse(waits.isRuledOut());
+			assertFalse(sometimes.isRuledOut());
+		}
+	}
+
+	@Test
 	void leadIsRaisedAfterTwoMissedRefreshesWithin30Seconds() {
 		final LowLatencyVsync.ExtraSafety extra = new LowLatencyVsync.ExtraSafety();
 		final long s = 1_000_000_000L;
@@ -269,6 +319,28 @@ class LowLatencyVsyncTest {
 		}
 		assertTrue(changed);
 		assertTrue(t >= 1_000 * MS);
+	}
+
+	@Test
+	void aGapInTheRefreshTimesStartsTheSecondOverAlsoWhileCapped() {
+		final LowLatencyVsync.VrrDetector vrr = new LowLatencyVsync.VrrDetector();
+		// capped on a 500 Hz monitor, refreshes at the monitor's rate for 0.5 s
+		long t = 0;
+		for (; t < 500 * MS; t += 2 * MS) {
+			assertFalse(vrr.update(t, 2_001_000, 500, true));
+		}
+		// no refresh times for 0.6 s (beforeFrame() passes 0 then)
+		for (; t < 1_100 * MS; t += 2 * MS) {
+			assertFalse(vrr.update(t, 0, 500, true));
+		}
+		// at the monitor's rate again: the cap ends a full second after the gap, not right away
+		final long start = t;
+		boolean changed = false;
+		for (; t < start + 1_100 * MS && !changed; t += 2 * MS) {
+			changed = vrr.update(t, 2_001_000, 500, true);
+		}
+		assertTrue(changed);
+		assertTrue(t - start >= 1_000 * MS, "after " + (t - start) / MS + " ms");
 	}
 
 	@Test
