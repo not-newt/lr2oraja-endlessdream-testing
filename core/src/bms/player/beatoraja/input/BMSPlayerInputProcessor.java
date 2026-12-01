@@ -7,6 +7,7 @@ import java.util.Arrays;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.stream.Stream;
+import java.util.concurrent.atomic.AtomicReference;
 
 import bms.player.beatoraja.PlayModeConfig.*;
 import bms.player.beatoraja.input.BMSPlayerInputDevice.Type;
@@ -43,6 +44,8 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 	private MidiInputProcessor midiinput;
 	
 	private KeyLogger keylog = new KeyLogger();
+	/** the judge thread's wait, woken when a key changes (see setKeyChangeWait) */
+	private final AtomicReference<PreciseWait> keyChangeWait = new AtomicReference<>();
 
 	public BMSPlayerInputProcessor(Config config, PlayerConfig player) {
 		this.player = player;
@@ -400,7 +403,25 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 			if (starttime != 0) {
 				keylog.add(presstime - microMarginTime, i, pressed);
 			}
+			// the judge thread handles the change right away instead of at its next pass
+			final PreciseWait wait = keyChangeWait.get();
+			if (wait != null) {
+				wait.wake();
+			}
 		}
+	}
+
+	/**
+	 * Sets the wait that is woken whenever a key changes, so that the judge thread waiting on it handles the change
+	 * right away. Pass null to remove it.
+	 */
+	public void setKeyChangeWait(PreciseWait wait) {
+		keyChangeWait.set(wait);
+	}
+
+	/** Removes the wait set with {@link #setKeyChangeWait(PreciseWait)}, unless another one was set since. */
+	public void removeKeyChangeWait(PreciseWait wait) {
+		keyChangeWait.compareAndSet(wait, null);
 	}
 
 	public void setAnalogState(int i, boolean _isAnalog, float _analogValue) {
