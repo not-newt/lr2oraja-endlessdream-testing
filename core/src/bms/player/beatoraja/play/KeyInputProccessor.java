@@ -12,6 +12,7 @@ import bms.model.BMSModel;
 import bms.model.TimeLine;
 import bms.player.beatoraja.BMSPlayerMode;
 import bms.player.beatoraja.MainController;
+import bms.player.beatoraja.PreciseWait;
 import bms.player.beatoraja.input.BMSPlayerInputProcessor;
 import bms.player.beatoraja.input.KeyInputLog;
 import bms.player.beatoraja.skin.SkinPropertyMapper;
@@ -171,7 +172,8 @@ class KeyInputProccessor {
 		// TODO 判定処理スレッドはJudgeManagerに渡した方がいいかも
 
 		private final TimeLine[] timelines;
-		private boolean stop = false;
+		// set by the render thread (stopJudge)
+		private volatile boolean stop = false;
 		/**
 		 * 自動入力するキー入力ログ
 		 */
@@ -194,48 +196,55 @@ class KeyInputProccessor {
 			final long lasttime = timelines[timelines.length - 1].getMicroTime() + BMSPlayer.TIME_MARGIN * 1000;
 
 			long prevtime = -1;
-			while (!stop) {
-//				final long time = player.main.getNowTime(TIMER_PLAY);
-				// Read the play clock now rather than the value from the start of the current frame,
-				// so judging, keysounds and misses are not held back until the next frame.
-				// It never goes backwards (see BMSPlayer.getLivePlayMicroTime()).
-				final long mtime = Math.max(player.getLivePlayMicroTime(), prevtime);
-				if (mtime != prevtime) {
-					// リプレイデータ再生
-					if (keylog != null) {
-						while (index < keylog.length && keylog[index].getTime() + microMarginTime <= mtime) {
-							final KeyInputLog key = keylog[index];
-							// if(input.getKeystate()[key.keycode] ==
-							// key.pressed) {
-							// System.out.println("押し離しが行われていません : key - " +
-							// key.keycode + " pressed - " + key.pressed +
-							// " time - " + key.time);
-							// }
-							input.setKeyState(key.getKeycode(), key.isPressed(), key.getTime() + microMarginTime);
-							index++;
+			// the input thread wakes this wait when a key changes (BMSPlayerInputProcessor.keyChanged())
+			final PreciseWait wait = PreciseWait.create();
+			input.setKeyChangeWait(wait);
+			try {
+				while (!stop) {
+	//				final long time = player.main.getNowTime(TIMER_PLAY);
+					// Read the play clock now rather than the value from the start of the current frame,
+					// so judging, keysounds and misses are not held back until the next frame.
+					// It never goes backwards (see BMSPlayer.getLivePlayMicroTime()).
+					final long mtime = Math.max(player.getLivePlayMicroTime(), prevtime);
+					if (mtime != prevtime) {
+						// リプレイデータ再生
+						if (keylog != null) {
+							while (index < keylog.length && keylog[index].getTime() + microMarginTime <= mtime) {
+								final KeyInputLog key = keylog[index];
+								// if(input.getKeystate()[key.keycode] ==
+								// key.pressed) {
+								// System.out.println("押し離しが行われていません : key - " +
+								// key.keycode + " pressed - " + key.pressed +
+								// " time - " + key.time);
+								// }
+								input.setKeyState(key.getKeycode(), key.isPressed(), key.getTime() + microMarginTime);
+								index++;
+							}
 						}
+
+						judge.update(mtime);
+
+						if (prevtime != -1) {
+							final long nowtime = mtime - prevtime;
+							frametime = nowtime < frametime ? frametime : nowtime;
+						}
+
+						prevtime = mtime;
 					}
 
-					judge.update(mtime);
-
-					if (prevtime != -1) {
-						final long nowtime = mtime - prevtime;
-						frametime = nowtime < frametime ? frametime : nowtime;
+					if (mtime >= lasttime) {
+						break;
 					}
 
-					prevtime = mtime;
+					// The clock above changes on every pass, so pace the loop here instead of
+					// only sleeping when nothing changed. A key change ends the wait early, so the
+					// press is judged and its keysound started right away. Without a high-resolution
+					// timer (other systems, older Windows) this is Thread.sleep(0, 500000), as before.
+					wait.waitNanos(500_000);
 				}
-
-				if (mtime >= lasttime) {
-					break;
-				}
-
-				// The clock above changes on every pass, so pace the loop here instead of
-				// only sleeping when nothing changed.
-				try {
-					sleep(0, 500000);
-				} catch (InterruptedException e) {
-				}
+			} finally {
+				input.removeKeyChangeWait(wait);
+				wait.close();
 			}
 
 			if (keylog != null) {

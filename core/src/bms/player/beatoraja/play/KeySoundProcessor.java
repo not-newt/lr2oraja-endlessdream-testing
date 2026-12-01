@@ -9,6 +9,7 @@ import bms.model.BMSModel;
 import bms.model.Note;
 import bms.model.TimeLine;
 import bms.player.beatoraja.Config;
+import bms.player.beatoraja.PreciseWait;
 import bms.player.beatoraja.audio.AudioDriver;
 
 import org.slf4j.Logger;
@@ -32,6 +33,9 @@ public class KeySoundProcessor {
 	public KeySoundProcessor(BMSPlayer player) {
 		this.player = player;
 		audio = player.main.getAudioProcessor();
+		// while the song loads: the judge and background-sound threads create their waits when play starts, and the
+		// first one in the game takes about 25 ms (the first background note was that late)
+		PreciseWait.prepare();
 	}
 
 	public void startBGPlay(BMSModel model, long starttime) {
@@ -52,7 +56,8 @@ public class KeySoundProcessor {
 	 */
 	class AutoplayThread extends Thread {
 
-		private boolean stop = false;
+		// set by the render thread (stopBGPlay)
+		private volatile boolean stop = false;
 
 		private final long starttime;
 		final TimeLine[] timelines;
@@ -78,36 +83,43 @@ public class KeySoundProcessor {
 				;
 
 			long prevtime = Long.MIN_VALUE;
-			while (!stop) {
-				// Read the play clock now rather than the value from the start of the current frame,
-				// so background sounds start on time instead of at the next frame.
-				// It never goes backwards (see BMSPlayer.getLivePlayMicroTime()).
-				final long time = Math.max(player.getLivePlayMicroTime(), prevtime);
-				prevtime = time;
-				float volume = player.getAdjustedVolume();
-				if (volume < 0) {
-					volume = config.getAudioConfig().getBgvolume();
-				}
-				// BGレーン再生
-				while (p < timelines.length && timelines[p].getMicroTime() <= time) {
-					for (Note n : timelines[p].getBackGroundNotes()) {
-						audio.play(n, volume, 0);
+			// waits for background notes (see below)
+			try (PreciseWait wait = PreciseWait.create()) {
+				while (!stop) {
+					// Read the play clock now rather than the value from the start of the current frame,
+					// so background sounds start on time instead of at the next frame.
+					// It never goes backwards (see BMSPlayer.getLivePlayMicroTime()).
+					final long time = Math.max(player.getLivePlayMicroTime(), prevtime);
+					prevtime = time;
+					float volume = player.getAdjustedVolume();
+					if (volume < 0) {
+						volume = config.getAudioConfig().getBgvolume();
 					}
-					p++;
-				}
-				if (p < timelines.length) {
-					try {
-						// play time passes at the play speed; wake up at least every 10 ms so that a change of
-						// the play speed is picked up
-						final long sleeptime = Math.min((timelines[p].getMicroTime() - time) * 100 / Math.max(1, player.getPlaySpeed()), 10_000);
-						if (sleeptime > 0) {
-							sleep(sleeptime / 1000);
+					// BGレーン再生
+					while (p < timelines.length && timelines[p].getMicroTime() <= time) {
+						for (Note n : timelines[p].getBackGroundNotes()) {
+							audio.play(n, volume, 0);
 						}
-					} catch (InterruptedException e) {
+						p++;
 					}
-				}
-				if (time >= lasttime) {
-					break;
+					if (p < timelines.length) {
+						try {
+							// play time passes at the play speed; wake up at least every 10 ms so that a change of
+							// the play speed is picked up
+							final long sleeptime = Math.min((timelines[p].getMicroTime() - time) * 100 / Math.max(1, player.getPlaySpeed()), 10_000);
+							if (sleeptime > 1000 && wait.isPrecise()) {
+								// Thread.sleep() waits whole milliseconds and often oversleeps by 1 ms or more, so wait
+								// with the timer until 1 ms before the note instead; then as below
+								wait.waitNanos((sleeptime - 1000) * 1000);
+							} else if (sleeptime > 0) {
+								sleep(sleeptime / 1000);
+							}
+						} catch (InterruptedException e) {
+						}
+					}
+					if (time >= lasttime) {
+						break;
+					}
 				}
 			}
 		}
