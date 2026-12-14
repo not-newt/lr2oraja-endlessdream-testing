@@ -243,7 +243,24 @@ public class LaneRenderer {
 		return playconfig;
 	}
 
-	public void drawLane(SkinObjectRenderer sprite, long time, SkinLane[] lanes, SkinOffset[] offsets) {
+	/**
+	 * The time in the chart the notes are placed at: the frame's clock in microseconds, from the start timer, plus the
+	 * judge timing. In whole milliseconds, notes would move unevenly: frames 8.33 ms apart (120 Hz) would move them
+	 * 8, 8 and 9 ms.
+	 *
+	 * @param nowmicrotime the frame's clock in microseconds (TimerManager.getNowMicroTime())
+	 * @param startmicrotime when the start timer (TIMER_PLAY, or the chart preview's before play) turned on, in
+	 *        microseconds
+	 * @param judgetiming the judge timing in milliseconds
+	 */
+	static long noteMicroTime(long nowmicrotime, long startmicrotime, int judgetiming) {
+		return nowmicrotime - startmicrotime + judgetiming * 1000L;
+	}
+
+	/**
+	 * @param nowmicrotime the frame's clock in microseconds (TimerManager.getNowMicroTime())
+	 */
+	public void drawLane(SkinObjectRenderer sprite, long nowmicrotime, SkinLane[] lanes, SkinOffset[] offsets) {
 		float offsetX = 0;
 		float offsetY = 0;
 		float offsetW = 0;
@@ -255,13 +272,19 @@ public class LaneRenderer {
 			offsetH += offset.h;
 		}
 		
-		time = (main.timer.isTimerOn(TIMER_PLAY) ? time - main.timer.getTimer(TIMER_PLAY) : 
-			(main.timer.isTimerOn(141) ? time - main.timer.getTimer(141) : 0)) + config.getJudgetiming();
+		// time: in milliseconds, for the line images as before. microtime: places the notes and lines.
+		final long time;
+		final long microtime;
 		if (main.getState() == BMSPlayer.STATE_PRACTICE) {
 			time = main.getPracticeConfiguration().getPracticeProperty().starttime;
+			microtime = time * 1000;
 			pos = 0;
+		} else {
+			final int start = main.timer.isTimerOn(TIMER_PLAY) ? TIMER_PLAY : (main.timer.isTimerOn(141) ? 141 : -1);
+			time = (start != -1 ? nowmicrotime / 1000 - main.timer.getTimer(start) : 0) + config.getJudgetiming();
+			microtime = noteMicroTime(nowmicrotime, start != -1 ? main.timer.getMicroTimer(start) : nowmicrotime,
+					config.getJudgetiming());
 		}
-		final long microtime = time * 1000;
 		final boolean showTimeline = (main.getState() == BMSPlayer.STATE_PRACTICE);
 
 		final float hispeed = main.getState() != BMSPlayer.STATE_PRACTICE ? playconfig.getHispeed() : 1.0f;

@@ -21,7 +21,8 @@ public class SkinNote extends SkinObject {
 	private SkinLane[] lanes;
 	
 	private LaneRenderer renderer;
-	private long time;
+	/** the frame's clock in microseconds, for placing the notes (see LaneRenderer.drawLane) */
+	private long microtime;
 
 	public SkinNote(SkinSource[] note, SkinSource[][] longnote, SkinSource[] minenote) {
 		lanes = new SkinLane[note.length];
@@ -50,7 +51,8 @@ public class SkinNote extends SkinObject {
 			}
 			renderer = player.getLanerender();
 		}
-		this.time = time;
+		// time is the frame's clock in whole milliseconds (TimerManager.getNowTime())
+		this.microtime = time == state.timer.getNowTime() ? state.timer.getNowMicroTime() : time * 1000;
 		super.prepare(time, state);
 		for(SkinLane lane : lanes) {
 			lane.prepare(time, state);
@@ -58,7 +60,7 @@ public class SkinNote extends SkinObject {
 	}
 
 	public void draw(SkinObjectRenderer sprite) {
-		renderer.drawLane(sprite, time, lanes, this.getOffsets());
+		renderer.drawLane(sprite, microtime, lanes, this.getOffsets());
 	}
 	
 	@Override
