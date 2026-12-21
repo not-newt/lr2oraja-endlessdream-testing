@@ -26,6 +26,8 @@ import com.sun.jna.platform.win32.WinDef.HWND;
  * Keys are matched by physical position like GLFW does: libGDX key -> GLFW key -> scancode -> virtual key
  * of the game window's keyboard layout. Keys whose virtual key is shared with another physical key keep
  * using GLFW: numpad keys, Enter, and keys that do not map back to the same scancode (arrows, Home, ...).
+ * So does left Ctrl on layouts with AltGr (German, French, ...): Windows sends left Ctrl down with every AltGr
+ * press, which GLFW leaves out but GetAsyncKeyState reports.
  * Focus is handled like GLFW: keys only read as pressed while the game window is in the foreground (GLFW
  * releases all keys when the window loses focus), and a key that is already held when the window gets
  * focus is not reported until it is pressed again. GLFW can also report such a key once Windows starts
@@ -144,17 +146,46 @@ final class Win32KeyState {
 		if ((glfwKey >= GLFW.GLFW_KEY_KP_0 && glfwKey <= GLFW.GLFW_KEY_KP_EQUAL) || glfwKey == GLFW.GLFW_KEY_ENTER) {
 			return USE_GLFW;
 		}
+		final HKL hkl = layout != null ? new HKL(layout) : null;
+		// AltGr also presses left Ctrl, and while it is held, GetAsyncKeyState cannot tell whether left Ctrl is too.
+		if (glfwKey == GLFW.GLFW_KEY_LEFT_CONTROL && hasAltGr(hkl)) {
+			return USE_GLFW;
+		}
 		final int scancode = GLFW.glfwGetKeyScancode(glfwKey);
 		if (scancode <= 0) {
 			return USE_GLFW;
 		}
 		// GLFW marks extended keys with 0x100; MapVirtualKeyEx expects an 0xE0 prefix
 		final int sc = (scancode & 0x100) != 0 ? 0xE000 | (scancode & 0xFF) : scancode & 0xFF;
-		final HKL hkl = layout != null ? new HKL(layout) : null;
 		final int vk = User32.INSTANCE.MapVirtualKeyEx(sc, MAPVK_VSC_TO_VK_EX, hkl);
 		if (vk == 0 || User32.INSTANCE.MapVirtualKeyEx(vk, MAPVK_VK_TO_VSC_EX, hkl) != sc) {
 			return USE_GLFW;
 		}
 		return vk;
+	}
+
+	/** whether the layout has characters typed with AltGr, which Windows reports as Ctrl + Alt */
+	private static boolean hasAltGr(HKL hkl) {
+		if (hkl == null) {
+			return false;
+		}
+		// Latin, Greek, Cyrillic, Hebrew and Arabic characters
+		for (char c = 0x20; c <= 0x5FF; c++) {
+			if (isAltGr(User32.INSTANCE.VkKeyScanExW(c, hkl))) {
+				return true;
+			}
+		}
+		// currency signs
+		for (char c = 0x20A0; c <= 0x20BF; c++) {
+			if (isAltGr(User32.INSTANCE.VkKeyScanExW(c, hkl))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** @param scan result of VkKeyScanEx: the shift state in the high byte (2: Ctrl, 4: Alt), -1 when not on the layout */
+	static boolean isAltGr(short scan) {
+		return scan != -1 && ((scan >> 8) & 6) == 6;
 	}
 }

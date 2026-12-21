@@ -96,8 +96,6 @@ public final class DirectInputJoystick {
 	private static final int TYPE_SLIDER = 1;
 	private static final int TYPE_BUTTON = 2;
 	private static final int TYPE_POV = 3;
-	/** GLFW_HAT_* values for POV directions 0, 45, ... 315 degrees and centered */
-	private static final int[] HAT_STATES = { 1, 3, 2, 6, 4, 12, 8, 9, 0 };
 
 	// GUID_XAxis, GUID_YAxis, GUID_ZAxis, GUID_RxAxis, GUID_RyAxis, GUID_RzAxis, GUID_Slider, GUID_POV (Data1)
 	private static final int[] OBJECT_GUIDS = { 0xA36D02E0, 0xA36D02E1, 0xA36D02E2, 0xA36D02F4, 0xA36D02F5,
@@ -119,7 +117,6 @@ public final class DirectInputJoystick {
 	private Pointer device;
 	private final int[] objectType;
 	private final int[] objectOffset;
-	private final int buttonCount;
 	private final float[] axes;
 	private final boolean[] buttons;
 
@@ -132,8 +129,7 @@ public final class DirectInputJoystick {
 	private final Object[] deviceArgs;
 	private final Object[] stateArgs;
 
-	private DirectInputJoystick(Lwjgl3Controller controller, Pointer device, List<int[]> objects, int axisCount,
-			int buttonCount) {
+	private DirectInputJoystick(Lwjgl3Controller controller, Pointer device, List<int[]> objects, int axisCount) {
 		this.manager = controller.manager;
 		this.glfw = controller;
 		this.name = controller.name;
@@ -144,7 +140,6 @@ public final class DirectInputJoystick {
 			objectType[i] = objects.get(i)[0];
 			objectOffset[i] = objects.get(i)[1];
 		}
-		this.buttonCount = buttonCount;
 		axes = new float[axisCount];
 		buttons = new boolean[controller.buttonState.length];
 		poll = method(device, DEVICE_POLL);
@@ -219,7 +214,7 @@ public final class DirectInputJoystick {
 						objects.add(new int[] { TYPE_BUTTON, OFFSET_BUTTON + counts[TYPE_BUTTON] });
 						counts[TYPE_BUTTON]++;
 					} else if ((type & DIDFT_POV) != 0) {
-						objects.add(new int[] { TYPE_POV, OFFSET_POV + 4 * counts[TYPE_POV] });
+						// only for the log: GLFW does not report hats as buttons, and the game does not use them
 						counts[TYPE_POV]++;
 					}
 					return DIENUM_CONTINUE;
@@ -230,15 +225,13 @@ public final class DirectInputJoystick {
 			objects.sort(Comparator.<int[]>comparingInt(o -> o[0]).thenComparingInt(o -> o[1]));
 
 			final int axisCount = counts[TYPE_AXIS] + counts[TYPE_SLIDER];
-			if (counts[TYPE_SLIDER] > MAX_SLIDERS || counts[TYPE_POV] > MAX_POVS || counts[TYPE_BUTTON] > MAX_BUTTONS
-					|| axisCount != glfw.axisState.length
-					|| counts[TYPE_BUTTON] + 4 * counts[TYPE_POV] != glfw.buttonState.length) {
+			if (!sameCountsAsGlfw(counts, glfw.axisState.length, glfw.buttonState.length)) {
 				logger.info("Controller {}: DirectInput reports {} axes, {} buttons and {} hats, GLFW {} axes and {} buttons; using the GLFW state",
 						glfw.name, axisCount, counts[TYPE_BUTTON], counts[TYPE_POV], glfw.axisState.length, glfw.buttonState.length);
 				release(device);
 				return null;
 			}
-			final DirectInputJoystick joystick = new DirectInputJoystick(glfw, device, objects, axisCount, counts[TYPE_BUTTON]);
+			final DirectInputJoystick joystick = new DirectInputJoystick(glfw, device, objects, axisCount);
 			logger.info("Controller {} is read with DirectInput ({} axes, {} buttons, {} hats, set up in {} ms)", glfw.name,
 					axisCount, counts[TYPE_BUTTON], counts[TYPE_POV], (System.nanoTime() - start) / 1000000);
 			return joystick;
@@ -277,20 +270,11 @@ public final class DirectInputJoystick {
 		}
 		int ai = 0;
 		int bi = 0;
-		int pi = 0;
 		for (int i = 0; i < objectType.length; i++) {
 			final int offset = objectOffset[i];
 			switch (objectType[i]) {
 			case TYPE_AXIS, TYPE_SLIDER -> axes[ai++] = (state.getInt(offset) + 0.5f) / 32767.5f;
 			case TYPE_BUTTON -> buttons[bi++] = (state.getByte(offset) & 0x80) != 0;
-			case TYPE_POV -> {
-				// GLFW reports each hat as 4 buttons (up, right, down, left) after the other buttons
-				final int hat = HAT_STATES[Math.min((state.getInt(offset) & 0xFFFF) / 4500, 8)];
-				final int base = buttonCount + 4 * pi++;
-				for (int bit = 0; bit < 4; bit++) {
-					buttons[base + bit] = (hat & (1 << bit)) != 0;
-				}
-			}
 			}
 		}
 		if (!synced) {
@@ -358,6 +342,17 @@ public final class DirectInputJoystick {
 			return null;
 		}
 		return matches.get(0);
+	}
+
+	/**
+	 * Whether the axes and buttons found are the ones GLFW reports, so that they have the same indices. Hats are left
+	 * out: libGDX turns GLFW_JOYSTICK_HAT_BUTTONS off, so GLFW does not report them as buttons.
+	 *
+	 * @param counts number of axes, sliders, buttons and hats, by TYPE_*
+	 */
+	static boolean sameCountsAsGlfw(int[] counts, int glfwAxes, int glfwButtons) {
+		return counts[TYPE_SLIDER] <= MAX_SLIDERS && counts[TYPE_BUTTON] <= MAX_BUTTONS
+				&& counts[TYPE_AXIS] + counts[TYPE_SLIDER] == glfwAxes && counts[TYPE_BUTTON] == glfwButtons;
 	}
 
 	/**
