@@ -244,23 +244,27 @@ public class LaneRenderer {
 	}
 
 	/**
-	 * The time in the chart the notes are placed at: the frame's clock in microseconds, from the start timer, plus the
-	 * judge timing. In whole milliseconds, notes would move unevenly: frames 8.33 ms apart (120 Hz) would move them
-	 * 8, 8 and 9 ms.
+	 * The time in the chart the notes are placed at: the frame's clock in microseconds, from the start timer
+	 * ({@link #startTimer}), plus the judge timing; only the judge timing while no start timer is on.
+	 * In whole milliseconds, notes would move unevenly: frames 8.33 ms apart (120 Hz) would move them 8, 8 and 9 ms.
 	 *
 	 * @param nowmicrotime the frame's clock in microseconds (TimerManager.getNowMicroTime())
-	 * @param startmicrotime when the start timer (TIMER_PLAY, or the chart preview's before play) turned on, in
-	 *        microseconds
 	 * @param judgetiming the judge timing in milliseconds
 	 */
-	static long noteMicroTime(long nowmicrotime, long startmicrotime, int judgetiming) {
-		return nowmicrotime - startmicrotime + judgetiming * 1000L;
+	static long noteMicroTime(TimerManager timer, long nowmicrotime, int judgetiming) {
+		final int start = startTimer(timer);
+		return (start != -1 ? nowmicrotime - timer.getMicroTimer(start) : 0) + judgetiming * 1000L;
+	}
+
+	/** the timer the chart runs from: TIMER_PLAY, or the chart preview's (141) before play; -1 when both are off */
+	private static int startTimer(TimerManager timer) {
+		return timer.isTimerOn(TIMER_PLAY) ? TIMER_PLAY : (timer.isTimerOn(141) ? 141 : -1);
 	}
 
 	/**
 	 * @param nowmicrotime the frame's clock in microseconds (TimerManager.getNowMicroTime())
 	 */
-	public void drawLane(SkinObjectRenderer sprite, long nowmicrotime, SkinLane[] lanes, SkinOffset[] offsets) {
+	public void drawLaneMicro(SkinObjectRenderer sprite, long nowmicrotime, SkinLane[] lanes, SkinOffset[] offsets) {
 		float offsetX = 0;
 		float offsetY = 0;
 		float offsetW = 0;
@@ -280,10 +284,9 @@ public class LaneRenderer {
 			microtime = time * 1000;
 			pos = 0;
 		} else {
-			final int start = main.timer.isTimerOn(TIMER_PLAY) ? TIMER_PLAY : (main.timer.isTimerOn(141) ? 141 : -1);
+			final int start = startTimer(main.timer);
 			time = (start != -1 ? nowmicrotime / 1000 - main.timer.getTimer(start) : 0) + config.getJudgetiming();
-			microtime = noteMicroTime(nowmicrotime, start != -1 ? main.timer.getMicroTimer(start) : nowmicrotime,
-					config.getJudgetiming());
+			microtime = noteMicroTime(main.timer, nowmicrotime, config.getJudgetiming());
 		}
 		final boolean showTimeline = (main.getState() == BMSPlayer.STATE_PRACTICE);
 

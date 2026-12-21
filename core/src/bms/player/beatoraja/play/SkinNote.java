@@ -2,6 +2,7 @@ package bms.player.beatoraja.play;
 
 import bms.player.beatoraja.MainState;
 import bms.player.beatoraja.SkinConfig;
+import bms.player.beatoraja.TimerManager;
 import bms.player.beatoraja.skin.*;
 import bms.player.beatoraja.skin.Skin.SkinObjectRenderer;
 
@@ -21,8 +22,8 @@ public class SkinNote extends SkinObject {
 	private SkinLane[] lanes;
 	
 	private LaneRenderer renderer;
-	/** the frame's clock in microseconds, for placing the notes (see LaneRenderer.drawLane) */
-	private long microtime;
+	/** the frame's clock in microseconds, for placing the notes (see LaneRenderer.drawLaneMicro) */
+	long microtime;
 
 	public SkinNote(SkinSource[] note, SkinSource[][] longnote, SkinSource[] minenote) {
 		lanes = new SkinLane[note.length];
@@ -51,16 +52,20 @@ public class SkinNote extends SkinObject {
 			}
 			renderer = player.getLanerender();
 		}
-		// time is the frame's clock in whole milliseconds (TimerManager.getNowTime())
-		this.microtime = time == state.timer.getNowTime() ? state.timer.getNowMicroTime() : time * 1000;
+		readClock(state.timer);
 		super.prepare(time, state);
 		for(SkinLane lane : lanes) {
 			lane.prepare(time, state);
 		}
 	}
 
+	/** keeps the frame's clock in microseconds: in whole milliseconds, notes would move unevenly */
+	void readClock(TimerManager timer) {
+		microtime = timer.getNowMicroTime();
+	}
+
 	public void draw(SkinObjectRenderer sprite) {
-		renderer.drawLane(sprite, microtime, lanes, this.getOffsets());
+		renderer.drawLaneMicro(sprite, microtime, lanes, this.getOffsets());
 	}
 	
 	@Override
