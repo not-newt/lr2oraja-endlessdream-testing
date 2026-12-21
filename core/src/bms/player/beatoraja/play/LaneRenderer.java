@@ -59,9 +59,9 @@ public class LaneRenderer {
 	
 	//PMSのリズムに合わせたノートの拡大用
 	//4分から最大拡大までの時間
-	private final float noteExpansionTime = 9;
+	private static final float noteExpansionTime = 9;
 	//最大拡大から通常サイズに戻るまでの時間
-	private final float noteContractionTime = 150;
+	private static final float noteContractionTime = 150;
 
 	public LaneRenderer(BMSPlayer main, BMSModel model) {
 
@@ -467,7 +467,8 @@ public class LaneRenderer {
 		sprite.setBlend(0);
 		sprite.setType(SkinObjectRenderer.TYPE_NORMAL);
 		y = orgy;
-		final long now = main.timer.getNowTime();
+		// milliseconds with fractions: in whole milliseconds, the size would change unevenly
+		final float quarterNoteElapsed = (main.timer.getNowMicroTime() - main.getNowQuarterNoteMicroTime()) / 1000f;
 		
 		for (int i = pos; i < timelines.length && y <= hu; i++) {
 			final TimeLine tl = timelines[i];
@@ -525,14 +526,9 @@ public class LaneRenderer {
 					float dstw = lanes[lane].region.width + offsetW;
 					float dsth = scale + offsetH;
 					if(skin.getNoteExpansionRate()[0] != 100 || skin.getNoteExpansionRate()[1] != 100) {
-						if((now - main.getNowQuarterNoteTime()) < noteExpansionTime) {
-							dstw *= 1 + (skin.getNoteExpansionRate()[0]/100.0f - 1) * (now - main.getNowQuarterNoteTime()) / noteExpansionTime;
-							dsth *= 1 + (skin.getNoteExpansionRate()[1]/100.0f - 1) * (now - main.getNowQuarterNoteTime()) / noteExpansionTime;
-							dstx -= (dstw - lanes[lane].region.width) / 2;
-							dsty -= (dsth - scale) / 2;
-						} else if((now - main.getNowQuarterNoteTime()) >= noteExpansionTime && (now - main.getNowQuarterNoteTime()) <= (noteExpansionTime + noteContractionTime)) {
-							dstw *= 1 + (skin.getNoteExpansionRate()[0]/100.0f - 1) * (noteContractionTime - (now - main.getNowQuarterNoteTime() - noteExpansionTime)) / noteContractionTime;
-							dsth *= 1 + (skin.getNoteExpansionRate()[1]/100.0f - 1) * (noteContractionTime - (now - main.getNowQuarterNoteTime() - noteExpansionTime)) / noteContractionTime;
+						if(quarterNoteElapsed <= noteExpansionTime + noteContractionTime) {
+							dstw *= noteExpansion(quarterNoteElapsed, skin.getNoteExpansionRate()[0]);
+							dsth *= noteExpansion(quarterNoteElapsed, skin.getNoteExpansionRate()[1]);
 							dstx -= (dstw - lanes[lane].region.width) / 2;
 							dsty -= (dsth - scale) / 2;
 						}
@@ -660,14 +656,9 @@ public class LaneRenderer {
 							float dstw = lanes[lane].region.width;
 							float dsth = scale;
 							if(skin.getNoteExpansionRate()[0] != 100 || skin.getNoteExpansionRate()[1] != 100) {
-								if((now - main.getNowQuarterNoteTime()) < noteExpansionTime) {
-									dstw *= 1 + (skin.getNoteExpansionRate()[0]/100.0f - 1) * (now - main.getNowQuarterNoteTime()) / noteExpansionTime;
-									dsth *= 1 + (skin.getNoteExpansionRate()[1]/100.0f - 1) * (now - main.getNowQuarterNoteTime()) / noteExpansionTime;
-									dstx -= (dstw - lanes[lane].region.width) / 2;
-									dsty -= (dsth - scale) / 2;
-								} else if((now - main.getNowQuarterNoteTime()) >= noteExpansionTime && (now - main.getNowQuarterNoteTime()) <= (noteExpansionTime + noteContractionTime)) {
-									dstw *= 1 + (skin.getNoteExpansionRate()[0]/100.0f - 1) * (noteContractionTime - (now - main.getNowQuarterNoteTime() - noteExpansionTime)) / noteContractionTime;
-									dsth *= 1 + (skin.getNoteExpansionRate()[1]/100.0f - 1) * (noteContractionTime - (now - main.getNowQuarterNoteTime() - noteExpansionTime)) / noteContractionTime;
+								if(quarterNoteElapsed <= noteExpansionTime + noteContractionTime) {
+									dstw *= noteExpansion(quarterNoteElapsed, skin.getNoteExpansionRate()[0]);
+									dsth *= noteExpansion(quarterNoteElapsed, skin.getNoteExpansionRate()[1]);
 									dstx -= (dstw - lanes[lane].region.width) / 2;
 									dsty -= (dsth - scale) / 2;
 								}
@@ -682,6 +673,22 @@ public class LaneRenderer {
 				}
 			}
 		}
+	}
+
+	/**
+	 * The size of a note relative to its normal size, elapsed ms after a quarter note: it grows to rate for
+	 * noteExpansionTime ms and shrinks back for noteContractionTime ms.
+	 *
+	 * @param rate the full size in percent
+	 */
+	static float noteExpansion(float elapsed, int rate) {
+		if(elapsed < noteExpansionTime) {
+			return 1 + (rate/100.0f - 1) * elapsed / noteExpansionTime;
+		}
+		if(elapsed <= noteExpansionTime + noteContractionTime) {
+			return 1 + (rate/100.0f - 1) * (noteContractionTime - (elapsed - noteExpansionTime)) / noteContractionTime;
+		}
+		return 1;
 	}
 
 	public double getNowBPM() {

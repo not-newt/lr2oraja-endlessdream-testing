@@ -16,6 +16,7 @@ public class RhythmTimerProcessor {
 	//4分のタイミングの時間 PMSのリズムに合わせたノート拡大用
 	private long[] quarterNoteTimes;
 	private int quarterNote = 0;
+	/** time of the last quarter note, in microseconds */
 	private long nowQuarterNoteTime = 0;
 
 	public RhythmTimerProcessor(BMSModel model, boolean useQuarterNoteTime) {
@@ -58,7 +59,6 @@ public class RhythmTimerProcessor {
 	}
 	
 	public void update(BMSPlayer player, long deltatime, double nowbpm, int freq) {
-		final long now = player.timer.getNowTime();
 		final long micronow = player.timer.getNowMicroTime();
 
 		rhythmtimer += deltatime * (100 - nowbpm * player.getPlaySpeed() / 60) / 100;
@@ -72,14 +72,14 @@ public class RhythmTimerProcessor {
 		if(quarterNoteTimes.length > 0) {
 			if(quarterNote < quarterNoteTimes.length && (quarterNoteTimes[quarterNote] * (100 / freq)) <= player.timer.getNowMicroTime(TIMER_PLAY)) {
 				quarterNote++;
-				nowQuarterNoteTime = now;
-			} else if(quarterNote == quarterNoteTimes.length && ((nowQuarterNoteTime + 60000 / nowbpm) * (100 / freq)) <= now)  {
-				nowQuarterNoteTime = now;
+				nowQuarterNoteTime = micronow;
+			} else if(quarterNote == quarterNoteTimes.length && ((nowQuarterNoteTime + 60_000_000 / nowbpm) * (100 / freq)) <= micronow)  {
+				nowQuarterNoteTime = micronow;
 			}
 		}
 	}
 	
-	public long getNowQuarterNoteTime() {
+	public long getNowQuarterNoteMicroTime() {
 		return nowQuarterNoteTime;
 	}
 }
