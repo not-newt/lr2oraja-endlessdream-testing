@@ -1218,7 +1218,7 @@ public class BMSPlayer extends MainState {
 		return model.getMode();
 	}
 
-	public long getNowQuarterNoteTime() {
-		return rhythm != null ? rhythm.getNowQuarterNoteTime() : 0;
+	public long getNowQuarterNoteMicroTime() {
+		return rhythm != null ? rhythm.getNowQuarterNoteMicroTime() : 0;
 	}
 }
