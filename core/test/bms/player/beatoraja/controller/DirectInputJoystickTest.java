@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
 
 import com.sun.jna.Memory;
 
-/** Tests for {@link DirectInputJoystick#matchesGuid(com.sun.jna.Pointer, String)}. */
+/**
+ * Tests for {@link DirectInputJoystick#matchesGuid(com.sun.jna.Pointer, String)} and
+ * {@link DirectInputJoystick#sameCountsAsGlfw(int[], int, int)}.
+ */
 class DirectInputJoystickTest {
 
 	/** a DIDEVICEINSTANCEW with only guidProduct set: Data1 at 20, Data4[2..7] at 30 */
@@ -43,5 +46,30 @@ class DirectInputJoystickTest {
 	@Test
 	void noGlfwGuid() {
 		assertFalse(DirectInputJoystick.matchesGuid(instance(0x80481CCF, "PIDVID"), null));
+	}
+
+	/** axes, sliders, buttons, hats */
+	private static int[] counts(int axes, int sliders, int buttons, int hats) {
+		return new int[] { axes, sliders, buttons, hats };
+	}
+
+	@Test
+	void hatsAreNotCountedAsButtons() {
+		assertTrue(DirectInputJoystick.sameCountsAsGlfw(counts(4, 0, 13, 1), 4, 13));
+		assertTrue(DirectInputJoystick.sameCountsAsGlfw(counts(2, 0, 16, 0), 2, 16));
+	}
+
+	@Test
+	void slidersAreCountedAsAxes() {
+		assertTrue(DirectInputJoystick.sameCountsAsGlfw(counts(3, 1, 13, 0), 4, 13));
+	}
+
+	@Test
+	void differentCountsAreRejected() {
+		// one button less, one axis more
+		assertFalse(DirectInputJoystick.sameCountsAsGlfw(counts(4, 0, 12, 1), 4, 13));
+		assertFalse(DirectInputJoystick.sameCountsAsGlfw(counts(5, 0, 13, 1), 4, 13));
+		// more buttons than the data format has
+		assertFalse(DirectInputJoystick.sameCountsAsGlfw(counts(2, 0, 33, 0), 2, 33));
 	}
 }
