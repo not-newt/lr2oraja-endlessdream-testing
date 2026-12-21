@@ -76,6 +76,12 @@ public class SkinNote extends SkinObject {
 		}
 	}
 
+	/** the notes are drawn at the time of their last prepare(), so they would stand still in between */
+	@Override
+	public boolean isPreparedEveryFrame() {
+		return true;
+	}
+
 	static class SkinLane extends SkinObject {
 		/**
 		 * ノーツ画像
