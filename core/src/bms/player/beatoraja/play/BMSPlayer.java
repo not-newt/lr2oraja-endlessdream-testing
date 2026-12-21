@@ -747,6 +747,8 @@ public class BMSPlayer extends MainState {
 
 					input.setStartTime(micronow + timer.getStartMicroTime() - starttimeoffset * 1000);
 					input.setKeyLogMarginTime(resource.getMarginTime());
+					// the threads read the play clock right away, before the end of this frame
+					liveClock.endFrame(micronow, timer.getMicroTimer(TIMER_PLAY), playspeed);
 					keyinput.startJudge(model, replay != null ? replay.keylog : null, resource.getMarginTime());
 					keysound.startBGPlay(model, starttimeoffset * 1000);
 					logger.info("STATE_PLAYに移行");
@@ -803,6 +805,9 @@ public class BMSPlayer extends MainState {
 						// FAILED移行
 						state = STATE_FAILED;
 						timer.setTimerOn(TIMER_FAILED);
+						// before the sounds are stopped: these threads would start new ones until the next frame
+						keyinput.stopJudge();
+						keysound.stopBGPlay();
 						if (resource.mediaLoadFinished()) {
 							main.getAudioProcessor().stop((Note) null);
 						}
@@ -1161,6 +1166,9 @@ public class BMSPlayer extends MainState {
 			main.getAudioProcessor().setGlobalPitch(1f);
 			state = STATE_FAILED;
 			timer.setTimerOn(TIMER_FAILED);
+			// before the sounds are stopped: these threads would start new ones until the next frame
+			keyinput.stopJudge();
+			keysound.stopBGPlay();
 			if (resource.mediaLoadFinished()) {
 				main.getAudioProcessor().stop((Note) null);
 			}

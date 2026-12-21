@@ -96,7 +96,7 @@ public class KeySoundProcessor {
 						volume = config.getAudioConfig().getBgvolume();
 					}
 					// BGレーン再生
-					while (p < timelines.length && timelines[p].getMicroTime() <= time) {
+					while (!stop && p < timelines.length && timelines[p].getMicroTime() <= time) {
 						for (Note n : timelines[p].getBackGroundNotes()) {
 							audio.play(n, volume, 0);
 						}
