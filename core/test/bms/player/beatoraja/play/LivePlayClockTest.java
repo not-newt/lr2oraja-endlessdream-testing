@@ -84,6 +84,17 @@ class LivePlayClockTest {
     }
 
     @Test
+    void startsAtTheStartPosition() {
+        // practice mode from 60 s: stored before the threads start, and again at the end of that frame
+        final LivePlayClock clock = new LivePlayClock();
+        for (int i = 0; i < 2; i++) {
+            clock.endFrame(5_000_000, 5_000_000 - 60_000_000, 100);
+            assertEquals(60_000_000, clock.now(5_000_000));
+            assertEquals(60_004_000, clock.now(5_004_000));
+        }
+    }
+
+    @Test
     void zeroBeforeTheFirstFrameAndWhileThePlayTimerIsOff() {
         final LivePlayClock clock = new LivePlayClock();
         assertEquals(0, clock.now(5_000_000));

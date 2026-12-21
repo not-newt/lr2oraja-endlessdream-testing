@@ -36,6 +36,8 @@ final class LivePlayClock {
 
 	/**
 	 * For the end of render(): stores this frame, and the play speed TIMER_PLAY moves at until the next frame.
+	 * Also called right before the judge and background-sound threads start, so that their first pass already reads the
+	 * start position; the call at the end of that frame then stores the same values again.
 	 *
 	 * @param frameTime the frame time ({@code TimerManager.getNowMicroTime()})
 	 * @param playStart TIMER_PLAY, {@code Long.MIN_VALUE} while it is off
