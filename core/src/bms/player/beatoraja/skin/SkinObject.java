@@ -497,6 +497,14 @@ public abstract class SkinObject extends DisposableObject {
 	 */
 	public void load() {
 	}
+
+	/**
+	 * Whether this object is prepared on every frame, also when prepareFramePerSecond in the config limits how often
+	 * the objects are prepared.
+	 */
+	public boolean isPreparedEveryFrame() {
+		return false;
+	}
 	
 	public void prepare(long time, MainState state) {
 		prepare(time, state, 0, 0);

@@ -276,6 +276,8 @@ public class Skin {
 				}
 				pcntPrepare = (System.nanoTime() - startPrepare) / 1000;
 				nextpreparetime += ((microtime - nextpreparetime) / prepareduration + 1) * prepareduration;
+			} else {
+				prepareEveryFrameObjects(state);
 			}
 		
 			var startDraw = System.nanoTime();
@@ -306,12 +308,24 @@ public class Skin {
 				}
 
 				nextpreparetime += ((microtime - nextpreparetime) / prepareduration + 1) * prepareduration;
+			} else {
+				prepareEveryFrameObjects(state);
 			}
 
 			for (SkinObject obj : objectarray) {
 				if (obj.draw && obj.visible) {
 					obj.draw(renderer);
 				}
+			}
+		}
+	}
+
+	/** for frames on which prepareFramePerSecond skips the other objects */
+	private void prepareEveryFrameObjects(MainState state) {
+		final long time = state.timer.getNowTime();
+		for (SkinObject obj : objectarray) {
+			if (obj.isPreparedEveryFrame()) {
+				obj.prepare(time, state);
 			}
 		}
 	}
