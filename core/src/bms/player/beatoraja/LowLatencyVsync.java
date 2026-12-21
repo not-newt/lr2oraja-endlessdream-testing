@@ -39,7 +39,8 @@ import com.sun.jna.platform.win32.WinUser;
  * <li>Before each frame, {@link #beforeFrame()} calls {@code glFinish()} so the previous frame is complete, picks
  * the next refresh that the frame can still make, and waits until {@link #lead} before it. The lead is the longest
  * time a frame took (until it was ready to be shown) in the last {@value #COST_FRAMES} frames, plus
- * {@value #SAFETY_MS} ms, plus what was added after missed refreshes (see below). The driver needs some time between
+ * {@value #SAFETY_MS} ms, plus what was added after missed refreshes (see below). It changes gradually
+ * ({@link #nextLead}), since the notes are placed by the time a frame starts. The driver needs some time between
  * the GPU finishing a frame and the refresh (about 0.7 ms measured on an Intel Arc 140V). Frames that took longer
  * than a refresh (loading, a long pause) are left out, since they miss their refresh whatever the lead.</li>
  * <li>When the GPU finished a frame is read from an OpenGL timestamp query written right after the frame
@@ -96,6 +97,11 @@ final class LowLatencyVsync {
 	/** time added to the longest frame cost */
 	static final double SAFETY_MS = 2.0;
 	private static final long SAFETY_NS = (long) (SAFETY_MS * 1_000_000);
+	/** the lead changes by at most this share of a refresh period per frame, which cannot be seen in the notes */
+	static final int LEAD_STEP_DIVISOR = 256;
+	/** when the longest frame leaves less than this before its refresh, the lead is raised at once */
+	static final double SAFETY_NOW_MS = 1.25;
+	private static final long SAFETY_NOW_NS = (long) (SAFETY_NOW_MS * 1_000_000);
 	/**
 	 * a frame that was ready less than this before its refresh counts as late, unless whether it was shown at its
 	 * refresh is known
@@ -182,6 +188,8 @@ final class LowLatencyVsync {
 	private int costIndex;
 	private int costCount;
 	private boolean paced;
+	/** lead of the last frame, 0 when pacing starts */
+	private long currentLead;
 	/** null when the OpenGL context has no timestamp queries */
 	private GpuTimer gpu;
 	private final ShownDetector shown = new ShownDetector();
@@ -406,6 +414,7 @@ final class LowLatencyVsync {
 			// frames are timed by the refreshes now
 			setMaxFpsOff(true);
 			skip = DRAIN_REFRESHES;
+			currentLead = 0;
 		} else if (target != 0) {
 			final boolean late;
 			// glFinish() waited until the previous frame was shown
@@ -633,13 +642,43 @@ final class LowLatencyVsync {
 		}
 	}
 
-	/** time before the refresh at which a frame starts */
+	/** time before the refresh at which a frame starts; call once per frame that is held back (see nextLead) */
 	long lead(long period) {
 		long max = 0;
 		for (int i = 0; i < costCount; i++) {
 			max = Math.max(max, costs[i]);
 		}
-		return Math.max(MIN_LEAD_NS, Math.min(max + SAFETY_NS + extraSafety.get(), period - 500_000));
+		final long wanted = clampLead(max + SAFETY_NS + extraSafety.get(), period);
+		final long atLeast = clampLead(max + SAFETY_NOW_NS + extraSafety.get(), period);
+		currentLead = nextLead(currentLead, wanted, atLeast, period);
+		return currentLead;
+	}
+
+	private static long clampLead(long lead, long period) {
+		return Math.max(MIN_LEAD_NS, Math.min(lead, period - 500_000));
+	}
+
+	/**
+	 * The lead of the next frame. The notes are placed by the time a frame starts, so when the lead changes, they move
+	 * by the same time. The longest frame changes at once when a slow frame comes or is no longer among the last
+	 * {@value #COST_FRAMES}, so the lead follows it by at most 1/{@value #LEAD_STEP_DIVISOR} of a refresh period per
+	 * frame. A raise that is needed for the next frame to be ready in time is made at once.
+	 *
+	 * @param previous lead of the last frame, 0 when pacing starts
+	 * @param wanted lead with the full {@value #SAFETY_MS} ms added to the longest frame
+	 * @param atLeast lead with only {@value #SAFETY_NOW_MS} ms added
+	 */
+	static long nextLead(long previous, long wanted, long atLeast, long period) {
+		if (previous == 0) {
+			return wanted;
+		}
+		// the period measured varies a little and the refresh rate can change, so the last lead can be too long for it now
+		final long from = clampLead(previous, period);
+		final long step = period / LEAD_STEP_DIVISOR;
+		if (wanted <= from) {
+			return Math.max(wanted, from - step);
+		}
+		return Math.max(Math.min(wanted, from + step), atLeast);
 	}
 
 	/** glFinish() returned at (or after) the refresh the previous frame was meant for */

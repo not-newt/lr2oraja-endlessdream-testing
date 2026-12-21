@@ -358,4 +358,69 @@ class LowLatencyVsyncTest {
 		assertEquals(0, misses.count());
 	}
 
+	/** 120 Hz */
+	private static final long P120 = 8_333_333;
+
+	/**
+	 * Changes the lead until it is the wanted one.
+	 *
+	 * @return the number of frames that took; no step is over 1/256 of the period, and it never goes past wanted
+	 */
+	private static int framesUntilWanted(long lead, long wanted, long atLeast) {
+		final boolean up = wanted > lead;
+		int frames = 0;
+		while (lead != wanted) {
+			final long next = LowLatencyVsync.nextLead(lead, wanted, atLeast, P120);
+			assertTrue(up ? next > lead && next <= wanted : next < lead && next >= wanted, lead + " to " + next);
+			assertTrue(Math.abs(next - lead) <= P120 / 256, lead + " to " + next);
+			lead = next;
+			frames++;
+		}
+		// and it stays there
+		assertEquals(wanted, LowLatencyVsync.nextLead(lead, wanted, atLeast, P120));
+		return frames;
+	}
+
+	@Test
+	void firstFrameGetsTheWantedLead() {
+		assertEquals(2_900_000, LowLatencyVsync.nextLead(0, 2_900_000, 2_150_000, P120));
+	}
+
+	@Test
+	void leadIsLoweredGradually() {
+		// a frame of 4.67 ms is no longer among the last 512: about a second at 120 Hz
+		final int frames = framesUntilWanted(6_670_000, 2_900_000, 2_150_000);
+		assertTrue(frames > 100 && frames < 130, "after " + frames + " frames");
+	}
+
+	@Test
+	void smallRaiseOfTheLeadIsGradual() {
+		// 0.6 ms more, and the lead is still enough for the longest frame
+		final int frames = framesUntilWanted(4_000_000, 4_600_000, 3_850_000);
+		assertTrue(frames > 15 && frames < 25, "after " + frames + " frames");
+	}
+
+	@Test
+	void raiseOfTheLeadThatIsNeededIsMadeAtOnce() {
+		// a frame of 4.67 ms came: it needs at least 5.92 ms, the rest is gradual
+		final long lead = LowLatencyVsync.nextLead(2_900_000, 6_670_000, 5_920_000, P120);
+		assertEquals(5_920_000, lead);
+		final int frames = framesUntilWanted(lead, 6_670_000, 5_920_000);
+		assertTrue(frames > 15 && frames < 30, "after " + frames + " frames");
+	}
+
+	@Test
+	void leadTooLongForANewRefreshRateIsCutToTheLongestAllowed() {
+		// 7 ms at 120 Hz, then 240 Hz: at most 3.67 ms, and gradually on from there
+		final long p = 1_000_000_000L / 240;
+		assertEquals(p - 500_000 - p / 256, LowLatencyVsync.nextLead(7 * MS, 3_000_000, 2_250_000, p));
+	}
+
+	@Test
+	void longestLeadIsLoweredGraduallyWhenThePeriodVaries() {
+		// at the limit for one period measured, and the next one is 5 us shorter
+		final long next = LowLatencyVsync.nextLead(P120 - 500_000, 2_900_000, 2_150_000, P120 - 5_000);
+		assertTrue(P120 - 500_000 - next <= 5_000 + P120 / 256, "to " + next);
+	}
+
 }
