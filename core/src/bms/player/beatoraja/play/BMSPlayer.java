@@ -553,6 +553,13 @@ public class BMSPlayer extends MainState {
 		if (forceNoIRSend) {
 			ImGuiNotify.error("Special mod options enabled. Next play will not be submitted to IR");
 		}
+		if (main.getTwoPlayerMode().isEnabled()) {
+			// also for the charts that are played alone, because it is not certain that one player plays them
+			if (!isTwoPlayer && !forceNoIRSend && autoplay.mode == BMSPlayerMode.Mode.PLAY && main.getIRStatus().length > 0) {
+				ImGuiNotify.warning("2-player mode is on. This play will not be submitted to IR");
+			}
+			forceNoIRSend = true;
+		}
 		logger.info("アシストレベル : {} - スコア保存 : {} - no IR submit : {}", assist, score, forceNoIRSend);
 
 		resource.setUpdateScore(score);

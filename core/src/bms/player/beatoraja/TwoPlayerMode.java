@@ -26,6 +26,9 @@ import org.slf4j.LoggerFactory;
  * config, hi-speed, lane cover, gauge and RANDOM the player also uses alone, and which gets the score. A side without a
  * profile is a guest: it starts with a copy of the current profile's settings, and nothing of it is saved.
  * <p>
+ * The scores are saved with those the player made alone. But nothing is sent to an IR while the mode is on, also not for
+ * charts that are played alone, because it is not certain that one player played them.
+ * <p>
  * The settings are in {@link Config}, because they belong to this computer rather than to one of the players.
  */
 public class TwoPlayerMode {

@@ -184,6 +184,7 @@ public class TwoPlayerMenu {
                     + "Off: the same lanes from left to right.");
         }
         checkbox("Save each score in the player's profile", config.isTwoPlayerSaveScore(), config::setTwoPlayerSaveScore);
+        ImGui.text("No score is sent to IR while 2-player mode is on.");
 
         final SkinType type = SkinType.getPlaySkinType(mode, true);
         final SkinConfig skin = main.getPlayerConfig().getSkin()[type.getId()];
