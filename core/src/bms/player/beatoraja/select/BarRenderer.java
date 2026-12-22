@@ -459,7 +459,7 @@ public final class BarRenderer {
 	public void input() {
 		BMSPlayerInputProcessor input = select.main.getInputProcessor();
 
-        final MusicSelectKeyProperty property = MusicSelectKeyProperty.values[select.resource.getPlayerConfig().getMusicselectinput()];
+        final MusicSelectKeyProperty property = select.getKeyProperty();
 
 		// song bar scroll on mouse wheel
 		int mov = -input.getScroll();

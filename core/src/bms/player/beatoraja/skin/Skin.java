@@ -174,8 +174,37 @@ public class Skin {
 		objects.removeValue(obj, true);
 	}
 	
+	/** prepares an object with the values of its player */
+	private static void prepare(SkinObject obj, long time, MainState state) {
+		if(obj.getPlayer() == 0) {
+			obj.prepare(time, state);
+			return;
+		}
+		state.setViewSide(obj.getPlayer());
+		try {
+			obj.prepare(time, state);
+		} finally {
+			state.setViewSide(0);
+		}
+	}
+
+	/** draws an object with the values of its player */
+	private static void draw(SkinObject obj, SkinObjectRenderer renderer, MainState state) {
+		if(obj.getPlayer() == 0) {
+			obj.draw(renderer);
+			return;
+		}
+		state.setViewSide(obj.getPlayer());
+		try {
+			obj.draw(renderer);
+		} finally {
+			state.setViewSide(0);
+		}
+	}
+
 	public void prepare(MainState state) {
 		for(SkinObject obj : objects) {
+			state.setViewSide(obj.getPlayer());
 			if(!obj.validate()) {
 				removes.add(obj);
 			} else {
@@ -209,6 +238,7 @@ public class Skin {
 			}
 			
  		}
+		state.setViewSide(0);
 		logger.info("描画されないことが確定しているSkinObject削除 : {} / {}", removes.size, objects.size);
 		objects.removeAll(removes, true);
 		objectarray = objects.toArray(SkinObject.class);
@@ -271,7 +301,7 @@ public class Skin {
 				var startPrepare = System.nanoTime();
 				for (SkinObject obj : objectarray) {
 					var objPrepare = System.nanoTime();
-					obj.prepare(time, state);
+					prepare(obj, time, state);
 					tempmap.get(obj.getClass())[1] += (System.nanoTime() - objPrepare);
 				}
 				pcntPrepare = (System.nanoTime() - startPrepare) / 1000;
@@ -284,7 +314,7 @@ public class Skin {
 			for (SkinObject obj : objectarray) {
 				if (obj.draw) {
 					var objDraw = System.nanoTime();
-					obj.draw(renderer);
+					draw(obj, renderer, state);
 					tempmap.get(obj.getClass())[4] += (System.nanoTime() - objDraw);
 				}
 			}
@@ -304,7 +334,7 @@ public class Skin {
 			if (nextpreparetime <= microtime) {
 				final long time = state.timer.getNowTime();
 				for (SkinObject obj : objectarray) {
-					obj.prepare(time, state);
+					prepare(obj, time, state);
 				}
 
 				nextpreparetime += ((microtime - nextpreparetime) / prepareduration + 1) * prepareduration;
@@ -314,7 +344,7 @@ public class Skin {
 
 			for (SkinObject obj : objectarray) {
 				if (obj.draw && obj.visible) {
-					obj.draw(renderer);
+					draw(obj, renderer, state);
 				}
 			}
 		}
@@ -325,7 +355,7 @@ public class Skin {
 		final long time = state.timer.getNowTime();
 		for (SkinObject obj : objectarray) {
 			if (obj.isPreparedEveryFrame()) {
-				obj.prepare(time, state);
+				prepare(obj, time, state);
 			}
 		}
 	}

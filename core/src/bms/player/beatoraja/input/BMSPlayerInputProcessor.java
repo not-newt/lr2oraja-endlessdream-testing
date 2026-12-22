@@ -121,6 +121,7 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 			}
 		}
 		bminput = updated;
+		target.setSide(NO_SIDE);
 		removedControllers.add(target);
 	}
 
@@ -188,8 +189,11 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 	float scrollX;
 	float scrollY;
 
-	private boolean startPressed;
-	private boolean selectPressed;
+	/** START and SELECT of the controller on the 1P side, the one on the 2P side, and of all other devices */
+	private final boolean[] startPressed = new boolean[3];
+	private final boolean[] selectPressed = new boolean[3];
+	/** for START and SELECT: a device that belongs to no side, such as the keyboard */
+	static final int NO_SIDE = 2;
 
 	private Type type = Type.KEYBOARD;
 
@@ -199,24 +203,42 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 
 	public void setControllerConfig(ControllerConfig[] configs) {
 		this.currentControllerConfig = configs;
-		boolean[] b = new boolean[configs.length];
-		for (BMControllerInputProcessor controller : bminput) {
-			controller.setEnable(false);
-			for(int i = 0;i < configs.length;i++) {
-				if(b[i]) {
-					continue;
-				}
-				if(configs[i].getName() == null || configs[i].getName().length() == 0) {
-					configs[i].setName(controller.getName());
-				}
-				if(controller.getName().equals(configs[i].getName())) {
-					controller.setConfig(configs[i]);
-					controller.setEnable(true);
-					b[i] = true;
-					break;
+		final BMControllerInputProcessor[] controllers = bminput;
+		final int[] assigned = assignControllers(controllers, configs);
+		for (int c = 0; c < controllers.length; c++) {
+			final int side = assigned[c];
+			controllers[c].setEnable(false);
+			if (side != -1) {
+				configs[side].setName(controllers[c].getName());
+				controllers[c].setConfig(configs[side]);
+			}
+			controllers[c].setSide(side == 0 || side == 1 ? side : NO_SIDE);
+			controllers[c].setEnable(side != -1);
+		}
+	}
+
+	/**
+	 * Finds the config of each controller: the one with its name, or else one without a name. The names go first, so
+	 * that a config without a name does not take the controller of another config.
+	 *
+	 * @return for each controller the index of its config, or -1
+	 */
+	private static int[] assignControllers(BMControllerInputProcessor[] controllers, ControllerConfig[] configs) {
+		final int[] assigned = new int[controllers.length];
+		Arrays.fill(assigned, -1);
+		final boolean[] used = new boolean[configs.length];
+		for (boolean named : new boolean[] { true, false }) {
+			for (int c = 0; c < controllers.length; c++) {
+				for (int i = 0; i < configs.length && assigned[c] == -1; i++) {
+					final String name = configs[i].getName();
+					if (!used[i] && (named ? controllers[c].getName().equals(name) : name == null || name.isEmpty())) {
+						assigned[c] = i;
+						used[i] = true;
+					}
 				}
 			}
 		}
+		return assigned;
 	}
 
 	public void setMidiConfig(MidiConfig config) {
@@ -471,12 +493,34 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 		return keylog.toArray();
 	}
 
+	/** START of a device that belongs to no side, such as the keyboard */
 	public void startChanged(boolean pressed) {
-		startPressed = pressed;
+		startChanged(pressed, NO_SIDE);
+	}
+
+	/** START of the controller on a side */
+	void startChanged(boolean pressed, int side) {
+		startPressed[side] = pressed;
 	}
 
 	public boolean startPressed() {
-		return startPressed;
+		return startPressed[0] || startPressed[1] || startPressed[NO_SIDE];
+	}
+
+	/**
+	 * Whether START of a side is pressed, for two players: that of the controller on the side. The keyboard has one
+	 * START for both.
+	 *
+	 * @param side 0: 1P side, 1: 2P side
+	 */
+	public boolean startPressed(int side) {
+		return startPressed[side] || startPressed[NO_SIDE];
+	}
+
+	/** Releases START and SELECT, until they are pressed again */
+	public void resetStartSelect() {
+		Arrays.fill(startPressed, false);
+		Arrays.fill(selectPressed, false);
 	}
 
 	public boolean isActivated(KeyCommand key) {
@@ -517,11 +561,20 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 	}
 	
 	public boolean isSelectPressed() {
-		return selectPressed;
+		return selectPressed[0] || selectPressed[1] || selectPressed[NO_SIDE];
+	}
+
+	/** Whether SELECT of a side is pressed (see {@link #startPressed(int)}) */
+	public boolean isSelectPressed(int side) {
+		return selectPressed[side] || selectPressed[NO_SIDE];
 	}
 
 	public void setSelectPressed(boolean selectPressed) {
-		this.selectPressed = selectPressed;
+		setSelectPressed(selectPressed, NO_SIDE);
+	}
+
+	void setSelectPressed(boolean pressed, int side) {
+		selectPressed[side] = pressed;
 	}
 
 	public KeyBoardInputProcesseor getKeyBoardInputProcesseor() {

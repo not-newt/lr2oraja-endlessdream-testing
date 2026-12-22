@@ -148,6 +148,16 @@ public class ScoreDataProperty {
         rivalrateAfterDot = ((int)(rivalscorerate * 10000)) % 100;
     }
 
+    /**
+     * Sets the score of a target that is playing now, the other player in 2-player mode. Call after update().
+     */
+    public void updateNowRival(ScoreData rival) {
+        this.rival = rival;
+        updateTargetScore(rival.getExscore());
+        nowrivalscore = rivalscore;
+        nowrivalscorerate = rivalscorerate;
+    }
+
     public void setTargetScore(int bestscore, int rivalscore, int totalnotes) {
         setTargetScore(bestscore, null, rivalscore, null, totalnotes);
     }

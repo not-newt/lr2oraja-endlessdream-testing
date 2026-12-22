@@ -57,6 +57,20 @@ public class PlaySkin extends Skin {
 		super(header);
 	}
 	
+	/**
+	 * Whether an object of the skin moves with an offset, such as the lift of the 2P side
+	 */
+	public boolean usesOffset(int offset) {
+		for(SkinObject obj : getAllSkinObjects()) {
+			for(int id : obj.getOffsetID()) {
+				if(id == offset) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	public Rectangle[] getLaneGroupRegion() {
 		return lanegroupregion;
 	}

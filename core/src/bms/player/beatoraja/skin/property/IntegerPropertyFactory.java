@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Calendar;
 
 import bms.model.Mode;
+import com.badlogic.gdx.utils.FloatArray;
 import bms.player.beatoraja.modmenu.SongManagerMenu;
 import bms.player.beatoraja.pattern.Random;
 import bms.player.beatoraja.result.MusicResult;
@@ -125,11 +126,64 @@ public class IntegerPropertyFactory {
 		if (result == null) {
 			result = getIntegerProperty0(optionid);
 		}
+		if (result == null) {
+			result = getIntegerProperty2P(optionid);
+		}
 		
 		vcache[optionid] = result;
 		return result;
 	}
 	
+	/**
+	 * A property with the value of the 2P side in 2-player mode, and no value otherwise
+	 */
+	private static IntegerProperty player2(IntegerProperty property) {
+		return (state) -> {
+			if (!state.isTwoPlayer()) {
+				return Integer.MIN_VALUE;
+			}
+			final int side = state.getViewSide();
+			state.setViewSide(1);
+			try {
+				return property.get(state);
+			} finally {
+				state.setViewSide(side);
+			}
+		};
+	}
+
+	/**
+	 * The numbers of the 2P side, the same as in beatoraja's BATTLE and LR2. For everything else a skin object of the
+	 * 2P side can show the 1P numbers.
+	 */
+	private static IntegerProperty getIntegerProperty2P(int optionid) {
+		switch (optionid) {
+		case NUMBER_HISPEED_LR2_2P:
+			return player2(getIntegerProperty(NUMBER_HISPEED_LR2));
+		case NUMBER_LANECOVER_2P:
+			return player2(getIntegerProperty(NUMBER_LANECOVER1));
+		case NUMBER_DURATION_2P:
+			return player2(getIntegerProperty(NUMBER_DURATION));
+		case NUMBER_2P_POINT:
+			return player2(getIntegerProperty(NUMBER_POINT));
+		case NUMBER_2P_COMBO:
+			return player2((state) -> state instanceof BMSPlayer player ? player.getJudgeManager().getCombo(1) : Integer.MIN_VALUE);
+		case NUMBER_2P_MAXCOMBO:
+			return player2(getIntegerProperty(NUMBER_MAXCOMBO));
+		case NUMBER_2P_TOTALNOTES:
+			return player2(getIntegerProperty(NUMBER_TOTALNOTES));
+		case NUMBER_2P_GROOVEGAUGE:
+			return player2(getIntegerProperty(NUMBER_GROOVEGAUGE));
+		case NUMBER_2P_PERFECT:
+		case NUMBER_2P_GREAT:
+		case NUMBER_2P_GOOD:
+		case NUMBER_2P_BAD:
+		case NUMBER_2P_POOR:
+			return player2(getIntegerProperty(NUMBER_PERFECT + optionid - NUMBER_2P_PERFECT));
+		}
+		return null;
+	}
+
 	private static IntegerProperty getIntegerProperty0(int optionid) {
 		switch (optionid) {
 
@@ -231,7 +285,7 @@ public class IntegerPropertyFactory {
 					return (int) (((BMSPlayer) state).getLanerender().getHispeed() * 100);
 				} else if (state.main.getPlayerResource().getSongdata() != null) {
 					SongData song = state.main.getPlayerResource().getSongdata();
-					PlayConfig pc = state.main.getPlayerResource().getPlayerConfig().getPlayConfig(song.getMode())
+					PlayConfig pc = state.getPlayerConfig().getPlayConfig(song.getMode())
 							.getPlayconfig();
 					return (int) (pc.getHispeed() * 100);
 				}
@@ -243,7 +297,7 @@ public class IntegerPropertyFactory {
 					return (int) (((BMSPlayer) state).getLanerender().getHispeed());
 				} else if (state.main.getPlayerResource().getSongdata() != null) {
 					SongData song = state.main.getPlayerResource().getSongdata();
-					PlayConfig pc = state.main.getPlayerResource().getPlayerConfig().getPlayConfig(song.getMode())
+					PlayConfig pc = state.getPlayerConfig().getPlayConfig(song.getMode())
 							.getPlayconfig();
 					return (int) pc.getHispeed();
 				}
@@ -255,7 +309,7 @@ public class IntegerPropertyFactory {
 					return (int) ((((BMSPlayer) state).getLanerender().getHispeed() * 100) % 100);
 				} else if (state.main.getPlayerResource().getSongdata() != null) {
 					SongData song = state.main.getPlayerResource().getSongdata();
-					PlayConfig pc = state.main.getPlayerResource().getPlayerConfig().getPlayConfig(song.getMode())
+					PlayConfig pc = state.getPlayerConfig().getPlayConfig(song.getMode())
 							.getPlayconfig();
 					return (int) (pc.getHispeed() * 100) % 100;
 				}
@@ -300,8 +354,8 @@ public class IntegerPropertyFactory {
 				}
 				if (state instanceof AbstractResult) {
 					final int gaugeType = ((AbstractResult) state).getGaugeType();
-					return (int) state.resource.getGauge()[gaugeType]
-							.get(state.resource.getGauge()[gaugeType].size - 1);
+					final FloatArray gauge = ((AbstractResult) state).getGaugeLog()[gaugeType];
+					return (int) gauge.get(gauge.size - 1);
 				}
 				return Integer.MIN_VALUE;
 			};
@@ -313,8 +367,8 @@ public class IntegerPropertyFactory {
 				}
 				if (state instanceof AbstractResult) {
 					final int gaugeType = ((AbstractResult) state).getGaugeType();
-					float value = state.resource.getGauge()[gaugeType]
-							.get(state.resource.getGauge()[gaugeType].size - 1) * 10;
+					final FloatArray gauge = ((AbstractResult) state).getGaugeLog()[gaugeType];
+					float value = gauge.get(gauge.size - 1) * 10;
 					if (value > 0 && value < 1)
 						value = 1;
 					return ((int) value) % 10;
@@ -329,7 +383,7 @@ public class IntegerPropertyFactory {
 					return score != null ? score.getCombo() : Integer.MIN_VALUE;
 				}
 				if (state instanceof BMSPlayer) {
-					return ((BMSPlayer) state).getJudgeManager().getScoreData().getCombo();
+					return ((BMSPlayer) state).getJudgeManager().getScoreData(state.getViewSide()).getCombo();
 				}
 				if (state instanceof AbstractResult) {
 					final ScoreData score = ((AbstractResult) state).getNewScore();
@@ -626,7 +680,7 @@ public class IntegerPropertyFactory {
 				return player.getLanerender().getCurrentDuration();
 			} else if (state.resource.getSongdata() != null) {
 				SongData song = state.resource.getSongdata();
-				PlayConfig pc = state.resource.getPlayerConfig().getPlayConfig(song.getMode()).getPlayconfig();
+				PlayConfig pc = state.getPlayerConfig().getPlayConfig(song.getMode()).getPlayconfig();
 				return pc.getDuration();
 			}
 			return Integer.MIN_VALUE;
@@ -639,7 +693,7 @@ public class IntegerPropertyFactory {
 				return player.getLanerender().getCurrentDuration() * 3 / 5;
 			} else if (state.main.getPlayerResource().getSongdata() != null) {
 				SongData song = state.resource.getSongdata();
-				PlayConfig pc = state.resource.getPlayerConfig().getPlayConfig(song.getMode()).getPlayconfig();
+				PlayConfig pc = state.getPlayerConfig().getPlayConfig(song.getMode()).getPlayconfig();
 				return pc.getDuration() * 3 / 5;
 			}
 			return Integer.MIN_VALUE;
@@ -1015,8 +1069,8 @@ public class IntegerPropertyFactory {
 			return state.resource.getPlayerConfig().getLnmode();
 		}),
 		notesdisplaytimingautoadjust(75, (state) -> (state.resource.getPlayerConfig().isNotesDisplayTimingAutoAdjust() ? 1 : 0)),
-		gaugeautoshift(78, (state) -> (state.resource.getPlayerConfig().getGaugeAutoShift())),
-		bottomshiftablegauge(341, (state) -> (state.resource.getPlayerConfig().getBottomShiftableGauge())),
+		gaugeautoshift(78, (state) -> (state.getPlayerConfig().getGaugeAutoShift())),
+		bottomshiftablegauge(341, (state) -> (state.getPlayerConfig().getBottomShiftableGauge())),
 		bga(72, (state) -> (state.resource.getConfig().getBga())),
 		
 		mode(11, (state) -> {
@@ -1042,32 +1096,33 @@ public class IntegerPropertyFactory {
 			} else if(state instanceof AbstractResult) {
 				return ((AbstractResult) state).getGaugeType();
 			}
-			return state.resource.getPlayerConfig().getGauge();
+			return state.getPlayerConfig().getGauge();
 		}),
+		gaugetype_2p(41, player2(gaugetype_1p.property)),
 		option_1p(42, (state) -> {
-			if(state instanceof BMSPlayer) {
-				return ((BMSPlayer)state).getOptionInformation().randomoption;
-			} else if(state instanceof AbstractResult) {
-				return state.resource.getReplayData().randomoption;
+			final ReplayData option = getPlayedOption(state);
+			if(option != null) {
+				return state.getViewSide() == 1 ? option.randomoption2 : option.randomoption;
 			}
-			return state.resource.getPlayerConfig().getRandom();
+			return state.getPlayerConfig().getRandom();
 		}),
 		option_2p(43, (state) -> {
-			if(state instanceof BMSPlayer) {
-				return ((BMSPlayer)state).getOptionInformation().randomoption2;
-			} else if(state instanceof AbstractResult) {
-				return state.resource.getReplayData().randomoption2;
+			final ReplayData option = getPlayedOption(state);
+			if(option != null) {
+				return option.randomoption2;
 			}
-			return state.resource.getPlayerConfig().getRandom2();
+			return state.isTwoPlayer() ? state.getPlayerConfig(1).getRandom() : state.resource.getPlayerConfig().getRandom2();
 		}),
 		option_dp(54, (state) -> {
-			if(state instanceof BMSPlayer) {
-				return ((BMSPlayer)state).getOptionInformation().doubleoption;
-			} else if(state instanceof AbstractResult) {
-				return state.resource.getReplayData().doubleoption;
+			final ReplayData option = getPlayedOption(state);
+			if(option != null) {
+				return option.doubleoption;
 			}
-			return state.resource.getPlayerConfig().getDoubleoption();
+			// two players: BATTLE
+			return state.isTwoPlayer() ? 2 : state.resource.getPlayerConfig().getDoubleoption();
 		}),
+		/** 2-player mode (BATTLE of beatoraja) */
+		battle(56, (state) -> (state.isTwoPlayer() ? 1 : 0)),
 
 		hsfix(55, (state) -> {
 			PlayConfig pc = null;
@@ -1075,7 +1130,7 @@ public class IntegerPropertyFactory {
 				pc = ((MusicSelector) state).getSelectedBarPlayConfig();
 			}
 			else {
-				pc = state.resource.getPlayerConfig().getPlayConfig(state.resource.getPlayerConfig().getMode()).getPlayconfig();
+				pc = getPlayConfig(state);
 			}
 			if (pc != null) {
 				return pc.getFixhispeed();
@@ -1114,7 +1169,7 @@ public class IntegerPropertyFactory {
 			if(state instanceof MusicSelector) {
 				pc = ((MusicSelector)state).getSelectedBarPlayConfig();
 			} else {
-				pc = state.resource.getPlayerConfig().getPlayConfig(state.resource.getPlayerConfig().getMode()).getPlayconfig();
+				pc = getPlayConfig(state);
 			}
 			if (pc != null) {
 				return pc.isEnableHispeedAutoAdjust() ? 1 : 0;
@@ -1159,7 +1214,7 @@ public class IntegerPropertyFactory {
 			if(state instanceof MusicSelector) {
 				pc = ((MusicSelector)state).getSelectedBarPlayConfig();
 			} else {
-				pc = state.resource.getPlayerConfig().getPlayConfig(state.resource.getPlayerConfig().getMode()).getPlayconfig();
+				pc = getPlayConfig(state);
 			}
 			if (pc != null) {
 				return pc.isEnablelanecover() ? 1 : 0;
@@ -1171,7 +1226,7 @@ public class IntegerPropertyFactory {
 			if(state instanceof MusicSelector) {
 				pc = ((MusicSelector)state).getSelectedBarPlayConfig();
 			} else {
-				pc = state.resource.getPlayerConfig().getPlayConfig(state.resource.getPlayerConfig().getMode()).getPlayconfig();
+				pc = getPlayConfig(state);
 			}
 			if (pc != null) {
 				return pc.isEnablelift() ? 1 : 0;
@@ -1183,7 +1238,7 @@ public class IntegerPropertyFactory {
 			if(state instanceof MusicSelector) {
 				pc = ((MusicSelector)state).getSelectedBarPlayConfig();
 			} else {
-				pc = state.resource.getPlayerConfig().getPlayConfig(state.resource.getPlayerConfig().getMode()).getPlayconfig();
+				pc = getPlayConfig(state);
 			}
 			if (pc != null) {
 				return pc.isEnablehidden() ? 1 : 0;
@@ -1196,7 +1251,7 @@ public class IntegerPropertyFactory {
 			if(state instanceof MusicSelector) {
 				pc = ((MusicSelector)state).getSelectedBarPlayConfig();
 			} else {
-				pc = state.resource.getPlayerConfig().getPlayConfig(state.resource.getPlayerConfig().getMode()).getPlayconfig();
+				pc = getPlayConfig(state);
 			}
 			if (pc != null) {
 				final String[] algorithms = {JudgeAlgorithm.Combo.name(), JudgeAlgorithm.Duration.name(), JudgeAlgorithm.Lowest.name()};
@@ -1324,7 +1379,23 @@ public class IntegerPropertyFactory {
 		/**
 		 * ランダムオプションで割り当てられたレーンを返す
 		 */
-		private static IntegerProperty getAssignedLane(int key, boolean is2PSide){
+		/** the options of the song that is played or whose result is shown, or null */
+		private static ReplayData getPlayedOption(MainState state) {
+			if(state instanceof BMSPlayer) {
+				return ((BMSPlayer)state).getOptionInformation();
+			}
+			return state instanceof AbstractResult ? state.resource.getReplayData() : null;
+		}
+
+		/** the hi-speed and lane cover settings, except on the select screen */
+		private static PlayConfig getPlayConfig(MainState state) {
+			if(state instanceof BMSPlayer player && player.isTwoPlayer()) {
+				return player.getLanerender().getPlayConfig();
+			}
+			return state.getPlayerConfig().getPlayConfig(state.resource.getPlayerConfig().getMode()).getPlayconfig();
+		}
+
+		private static IntegerProperty getAssignedLane(int key, boolean is2P){
 			return (state) -> {
 				ReplayData rd;
 				if (state instanceof MusicResult) {
@@ -1338,6 +1409,7 @@ public class IntegerPropertyFactory {
 				}
 
 				Mode mode = state.resource.getBMSModel().getMode();
+				final boolean is2PSide = is2P || state.getViewSide() == 1;
 				Random type = Random.getRandom(is2PSide? rd.randomoption2: rd.randomoption, mode);
 
 				switch (type){

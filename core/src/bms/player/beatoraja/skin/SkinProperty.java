@@ -336,6 +336,21 @@ public class SkinProperty {
 	public static final int NUMBER_MINBPM = 91;
 	public static final int NUMBER_MAINBPM = 92;
 	public static final int NUMBER_PLAYLEVEL = 96;
+	/** numbers of the 2P side in 2-player mode, the same as in beatoraja and LR2 */
+	public static final int NUMBER_HISPEED_LR2_2P = 11;
+	public static final int NUMBER_LANECOVER_2P = 15;
+	public static final int NUMBER_DURATION_2P = 317;
+	public static final int NUMBER_2P_POINT = 120;
+	public static final int NUMBER_2P_COMBO = 124;
+	public static final int NUMBER_2P_MAXCOMBO = 125;
+	public static final int NUMBER_2P_TOTALNOTES = 126;
+	public static final int NUMBER_2P_GROOVEGAUGE = 127;
+	public static final int NUMBER_2P_PERFECT = 130;
+	public static final int NUMBER_2P_GREAT = 131;
+	public static final int NUMBER_2P_GOOD = 132;
+	public static final int NUMBER_2P_BAD = 133;
+	public static final int NUMBER_2P_POOR = 134;
+
 	public static final int NUMBER_POINT = 100;
 	public static final int NUMBER_SCORE2 = 101;
 	public static final int NUMBER_SCORE_RATE = 102;
@@ -649,6 +664,12 @@ public class SkinProperty {
 	public static final int OPTION_BGAON = 41;
 	public static final int OPTION_GAUGE_GROOVE = 42;
 	public static final int OPTION_GAUGE_HARD = 43;
+	/** play style: BATTLE is the 2-player mode */
+	public static final int OPTION_PLAYSTYLE_DOUBLE = 10;
+	public static final int OPTION_PLAYSTYLE_BATTLE = 11;
+	public static final int OPTION_PLAYSTYLE_DOUBLE_OR_BATTLE = 12;
+	public static final int OPTION_PLAYSTYLE_BATTLE_OR_GHOST_BATTLE = 13;
+
 	public static final int OPTION_GAUGE_GROOVE_2P = 44;
 	public static final int OPTION_GAUGE_HARD_2P = 45;
 	public static final int OPTION_GAUGE_EX = 1046;
@@ -932,6 +953,10 @@ public class SkinProperty {
 	public static final int OFFSET_LIFT = 3;
 	public static final int OFFSET_LANECOVER = 4;
 	public static final int OFFSET_HIDDEN_COVER = 5;
+	/** lane cover, lift and hidden cover of the 2P side in 2-player mode */
+	public static final int OFFSET_LANECOVER_2P = 6;
+	public static final int OFFSET_LIFT_2P = 7;
+	public static final int OFFSET_HIDDEN_COVER_2P = 8;
 
 	public static final int OFFSET_ALL = 10;
 

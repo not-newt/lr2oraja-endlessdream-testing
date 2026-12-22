@@ -53,7 +53,9 @@ public class MusicDecide extends MainState {
 	public void input() {
 		if (!timer.isTimerOn(TIMER_FADEOUT) && timer.isTimerOn(TIMER_STARTINPUT)) {
 			BMSPlayerInputProcessor input = main.getInputProcessor();
-			if (input.getKeyState(0) || input.getKeyState(2) || input.getKeyState(4) || input.getKeyState(6) || input.isControlKeyPressed(ControlKeys.ENTER)) {
+			// two players: also the same keys of the 2P side
+			final boolean key2P = isTwoPlayer() && (input.getKeyState(9) || input.getKeyState(11) || input.getKeyState(13) || input.getKeyState(15));
+			if (input.getKeyState(0) || input.getKeyState(2) || input.getKeyState(4) || input.getKeyState(6) || key2P || input.isControlKeyPressed(ControlKeys.ENTER)) {
 				timer.setTimerOn(TIMER_FADEOUT);
 			}
 			if (input.isControlKeyPressed(ControlKeys.ESCAPE) || (input.startPressed() && input.isSelectPressed())) {

@@ -23,6 +23,11 @@ public abstract class SkinObject extends DisposableObject {
 	 */
 	private int[] offset = new int[0];
 
+	/**
+	 * The player whose values the object shows: 0: 1P side, 1: 2P side in 2-player mode
+	 */
+	private int player = 0;
+
 	private boolean relative;
 
 	/**
@@ -727,6 +732,14 @@ public abstract class SkinObject extends DisposableObject {
 	}
 
 	public abstract void dispose();
+
+	public int getPlayer() {
+		return player;
+	}
+
+	public void setPlayer(int player) {
+		this.player = player == 1 ? 1 : 0;
+	}
 
 	public int[] getOffsetID() {
 		return offset;

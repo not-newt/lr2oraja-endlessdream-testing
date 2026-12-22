@@ -47,6 +47,7 @@ public class ImGuiRenderer {
     private static ImBoolean SHOW_PERFORMANCE_MONITOR = new ImBoolean(false);
     private static ImBoolean SHOW_SKIN_MENU = new ImBoolean(false);
     private static ImBoolean SHOW_MISC_SETTING = new ImBoolean(false);
+    private static ImBoolean SHOW_TWO_PLAYER = new ImBoolean(false);
 
 
     public static void init() {
@@ -112,6 +113,7 @@ public class ImGuiRenderer {
         if (SHOW_MOD_MENU.get()) {
             ImGui.begin("Endless Dream", ImGuiWindowFlags.AlwaysAutoResize);
 
+            if (ImGui.checkbox("Show 2 Players Window", SHOW_TWO_PLAYER)) { TwoPlayerMenu.reload(); }
             ImGui.checkbox("Show Rate Modifier Window", SHOW_FREQ_PLUS);
             ImGui.checkbox("Show Random Trainer Window", SHOW_RANDOM_TRAINER);
             ImGui.checkbox("Show Judge Trainer Window", SHOW_JUDGE_TRAINER);
@@ -125,6 +127,9 @@ public class ImGuiRenderer {
             }
             ImGui.checkbox("Show Misc Setting Window", SHOW_MISC_SETTING);
 
+            if (SHOW_TWO_PLAYER.get()) {
+                TwoPlayerMenu.show(SHOW_TWO_PLAYER);
+            }
             if (SHOW_FREQ_PLUS.get()) {
                 FreqTrainerMenu.show(SHOW_FREQ_PLUS);
             }

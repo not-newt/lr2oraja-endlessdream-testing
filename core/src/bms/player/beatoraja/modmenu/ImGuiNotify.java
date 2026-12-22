@@ -5,7 +5,9 @@ import imgui.flag.ImGuiWindowFlags;
 import javafx.util.Pair;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static bms.player.beatoraja.modmenu.ImGuiRenderer.windowHeight;
 import static bms.player.beatoraja.modmenu.ImGuiRenderer.windowWidth;
@@ -226,6 +228,19 @@ public class ImGuiNotify {
 
     public static void insertNotification(Toast toast) {
         notifications.add(toast);
+    }
+
+    private static final Map<String, Toast> replaceable = new HashMap<>();
+
+    /** Shows a message in place of the last one with the same key */
+    public static void replace(String key, String content) {
+        final Toast toast = new Toast(ToastType.Info, content);
+        final int index = notifications.indexOf(replaceable.put(key, toast));
+        if (index >= 0) {
+            notifications.set(index, toast);
+        } else {
+            insertNotification(toast);
+        }
     }
 
     public static void removeNotification(int index) {

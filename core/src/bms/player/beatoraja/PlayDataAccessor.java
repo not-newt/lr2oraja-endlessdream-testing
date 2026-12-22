@@ -64,9 +64,24 @@ public final class PlayDataAccessor {
 
 	private static final String[] replay = { "", "C", "H" };
 
+	/**
+	 * The play data of the current profile
+	 */
 	public PlayDataAccessor(Config config) {
-		this.player = config.getPlayername();
-		this.playerpath = config.getPlayerpath();
+		this(config.getPlayerpath(), config.getPlayername());
+		// Share scoredb to LR2IR
+		LR2IRAccessor.setScoreDatabaseAccessor(scoredb);
+	}
+
+	/**
+	 * The play data of a profile
+	 *
+	 * @param playerpath the folder of the profiles
+	 * @param player the profile (folder name)
+	 */
+	public PlayDataAccessor(String playerpath, String player) {
+		this.player = player;
+		this.playerpath = playerpath;
 
 		try {
 			Class.forName("org.sqlite.JDBC");
@@ -74,8 +89,6 @@ public final class PlayDataAccessor {
 			scoredb.createTable();
 			scorelogdb = new ScoreLogDatabaseAccessor(playerpath + File.separatorChar + player + File.separatorChar + "scorelog.db");
 			scoredatalogdb = new ScoreDataLogDatabaseAccessor(playerpath + File.separatorChar + player + File.separatorChar + "scoredatalog.db");
-			// Share scoredb to LR2IR
-			LR2IRAccessor.setScoreDatabaseAccessor(scoredb);
 		} catch (ClassNotFoundException e) {
 			e.printStackTrace();
 		}

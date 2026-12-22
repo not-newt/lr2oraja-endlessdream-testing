@@ -9,6 +9,7 @@ import bms.player.beatoraja.select.MusicSelectKeyProperty.MusicSelectKey;
 import bms.player.beatoraja.select.bar.*;
 import bms.player.beatoraja.skin.property.EventFactory.EventType;
 
+import bms.player.beatoraja.modmenu.ImGuiNotify;
 import bms.player.beatoraja.modmenu.SongManagerMenu;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -103,7 +104,8 @@ public final class MusicSelectInputProcessor {
         //     select.executeEvent(EventType.lnmode);
         // }
 
-        final MusicSelectKeyProperty property = MusicSelectKeyProperty.values()[config.getMusicselectinput()];
+        final MusicSelectKeyProperty property = select.getKeyProperty();
+        final boolean twoplayer = select.isTwoPlayer();
 
         if(!input.startPressed() && !input.isSelectPressed() && !input.getControlKeyState(ControlKeys.NUM5)){
             //オプションキー入力なし
@@ -127,35 +129,39 @@ public final class MusicSelectInputProcessor {
                 isOptionKeyReleased = false;
                 select.play(OPTION_OPEN);
             }
-            if (property.isPressed(input, OPTION1_DOWN, true)) {
-                select.executeEvent(EventType.option1p, 1);
-            }
-            if (property.isPressed(input, OPTION1_UP, true)) {
-                select.executeEvent(EventType.option1p, -1);
-            }
-            if (property.isPressed(input, GAUGE_DOWN, true)) {
-                select.executeEvent(EventType.gauge1p, 1);
-            }
-            if (property.isPressed(input, GAUGE_UP, true)) {
-                select.executeEvent(EventType.gauge1p, -1);
-            }
-            if (property.isPressed(input, OPTIONDP_DOWN, true)) {
-                select.executeEvent(EventType.optiondp, 1);
-            }
-            if (property.isPressed(input, OPTIONDP_UP, true)) {
-                select.executeEvent(EventType.optiondp, -1);
-            }
-            if (property.isPressed(input, OPTION2_DOWN, true)) {
-                select.executeEvent(EventType.option2p, 1);
-            }
-            if (property.isPressed(input, OPTION2_UP, true)) {
-                select.executeEvent(EventType.option2p, -1);
-            }
-            if (property.isPressed(input, HSFIX_DOWN, true)) {
-                select.executeEvent(EventType.hsfix, 1);
-            }
-            if (property.isPressed(input, HSFIX_UP, true)) {
-                select.executeEvent(EventType.hsfix, -1);
+            if (twoplayer) {
+                changePlayerOptions(input, property);
+            } else {
+                if (property.isPressed(input, OPTION1_DOWN, true)) {
+                    select.executeEvent(EventType.option1p, 1);
+                }
+                if (property.isPressed(input, OPTION1_UP, true)) {
+                    select.executeEvent(EventType.option1p, -1);
+                }
+                if (property.isPressed(input, GAUGE_DOWN, true)) {
+                    select.executeEvent(EventType.gauge1p, 1);
+                }
+                if (property.isPressed(input, GAUGE_UP, true)) {
+                    select.executeEvent(EventType.gauge1p, -1);
+                }
+                if (property.isPressed(input, OPTIONDP_DOWN, true)) {
+                    select.executeEvent(EventType.optiondp, 1);
+                }
+                if (property.isPressed(input, OPTIONDP_UP, true)) {
+                    select.executeEvent(EventType.optiondp, -1);
+                }
+                if (property.isPressed(input, OPTION2_DOWN, true)) {
+                    select.executeEvent(EventType.option2p, 1);
+                }
+                if (property.isPressed(input, OPTION2_UP, true)) {
+                    select.executeEvent(EventType.option2p, -1);
+                }
+                if (property.isPressed(input, HSFIX_DOWN, true)) {
+                    select.executeEvent(EventType.hsfix, 1);
+                }
+                if (property.isPressed(input, HSFIX_UP, true)) {
+                    select.executeEvent(EventType.hsfix, -1);
+                }
             }
 
             // song bar scroll on mouse wheel
@@ -219,8 +225,10 @@ public final class MusicSelectInputProcessor {
                 isOptionKeyReleased = false;
                 select.play(OPTION_OPEN);
             }
+            // two players: the options that do not change the chart are those of the player who pressed SELECT
+            final PlayerConfig assist = twoplayer ? select.getPlayerConfig(input.isSelectPressed(0) ? 0 : 1) : config;
             if (property.isPressed(input, JUDGEWINDOW_UP, true)) {
-                config.setCustomJudge(!config.isCustomJudge());
+                assist.setCustomJudge(!assist.isCustomJudge());
                 select.play(OPTION_CHANGE);
             }
             if (property.isPressed(input, CONSTANT, true)) {
@@ -228,7 +236,7 @@ public final class MusicSelectInputProcessor {
                 select.play(OPTION_CHANGE);
             }
             if (property.isPressed(input, JUDGEAREA, true)) {
-                config.setShowjudgearea(!config.isShowjudgearea());
+                assist.setShowjudgearea(!assist.isShowjudgearea());
                 select.play(OPTION_CHANGE);
             }
             if (property.isPressed(input, LEGACYNOTE, true)) {
@@ -236,11 +244,11 @@ public final class MusicSelectInputProcessor {
                 select.play(OPTION_CHANGE);
             }
             if (property.isPressed(input, MARKNOTE, true)) {
-                config.setMarkprocessednote(!config.isMarkprocessednote());
+                assist.setMarkprocessednote(!assist.isMarkprocessednote());
                 select.play(OPTION_CHANGE);
             }
             if (property.isPressed(input, BPMGUIDE, true)) {
-                config.setBpmguide(!config.isBpmguide());
+                assist.setBpmguide(!assist.isBpmguide());
                 select.play(OPTION_CHANGE);
             }
             if (property.isPressed(input, NOMINE, true)) {
@@ -259,13 +267,17 @@ public final class MusicSelectInputProcessor {
             if (property.isPressed(input, BGA_DOWN, true)) {
             	select.executeEvent(EventType.bga);
             }
-            if (property.isPressed(input, GAUGEAUTOSHIFT_DOWN, true)) {
+            if (twoplayer) {
+                changePlayerDuration(input, property);
+            } else if (property.isPressed(input, GAUGEAUTOSHIFT_DOWN, true)) {
             	select.executeEvent(EventType.gaugeautoshift);
             }
             if (property.isPressed(input, NOTESDISPLAYTIMING_DOWN, true)) {
                 select.executeEvent(EventType.notesdisplaytiming, -1);
             }
-            if (property.isPressed(input, DURATION_DOWN, false)) {
+            if (twoplayer) {
+                // done above
+            } else if (property.isPressed(input, DURATION_DOWN, false)) {
                 long l = System.currentTimeMillis();
                 if (timeChangeDuration == 0) {
                     timeChangeDuration = l + durationlow;
@@ -403,5 +415,103 @@ public final class MusicSelectInputProcessor {
             if (isTopLevel) { select.main.exit(); }
             else { select.getBarManager().close(); }
         }
+    }
+
+    /**
+     * 2-player mode, with START: the keys of each player change their own RANDOM (keys 1 and 2), gauge (key 3) and
+     * hi-speed fix (key 5)
+     */
+    private void changePlayerOptions(BMSPlayerInputProcessor input, MusicSelectKeyProperty property) {
+        for (int side = 0; side < TwoPlayerMode.SIDES; side++) {
+            if (!input.startPressed(side)) {
+                continue;
+            }
+            final PlayerConfig config = select.getPlayerConfig(side);
+            if (property.isPressed(input, OPTION1_DOWN, true, side)) {
+                changePlayerOption(side, EventType.option1p, 1);
+                notifyPlayer(side, "RANDOM", TwoPlayerMode.RANDOM_NAMES[config.getRandom()]);
+            }
+            if (property.isPressed(input, OPTION1_UP, true, side)) {
+                changePlayerOption(side, EventType.option1p, -1);
+                notifyPlayer(side, "RANDOM", TwoPlayerMode.RANDOM_NAMES[config.getRandom()]);
+            }
+            if (property.isPressed(input, GAUGE_DOWN, true, side)) {
+                changePlayerOption(side, EventType.gauge1p, 1);
+                notifyPlayer(side, "Gauge", TwoPlayerMode.GAUGE_NAMES[config.getGauge()]);
+            }
+            if (property.isPressed(input, HSFIX_DOWN, true, side)) {
+                changePlayerOption(side, EventType.hsfix, 1);
+                final PlayConfig pc = getPlayConfig(side);
+                if (pc != null) {
+                    notifyPlayer(side, "Hi-speed fix", TwoPlayerMode.HSFIX_NAMES[pc.getFixhispeed()]);
+                }
+            }
+        }
+    }
+
+    /**
+     * 2-player mode, with START and SELECT: the keys of each player change their own green number (keys 4 and 6) and
+     * gauge auto shift (key 2)
+     */
+    private void changePlayerDuration(BMSPlayerInputProcessor input, MusicSelectKeyProperty property) {
+        boolean changing = false;
+        for (int side = 0; side < TwoPlayerMode.SIDES; side++) {
+            final boolean both = input.startPressed(side) && input.isSelectPressed(side);
+            if (!both && !input.getControlKeyState(ControlKeys.NUM5)) {
+                continue;
+            }
+            if (property.isPressed(input, GAUGEAUTOSHIFT_DOWN, true, side)) {
+                changePlayerOption(side, EventType.gaugeautoshift, 1);
+                notifyPlayer(side, "Gauge auto shift", TwoPlayerMode.GAS_NAMES[select.getPlayerConfig(side).getGaugeAutoShift()]);
+            }
+            final boolean down = property.isPressed(input, DURATION_DOWN, false, side);
+            if (!down && !property.isPressed(input, DURATION_UP, false, side)) {
+                continue;
+            }
+            changing = true;
+            final PlayConfig pc = getPlayConfig(side);
+            final long l = System.currentTimeMillis();
+            if (pc != null && (timeChangeDuration == 0 || l > timeChangeDuration)) {
+                if (timeChangeDuration != 0) {
+                    countChangeDuration++;
+                }
+                timeChangeDuration = l + (timeChangeDuration == 0 ? durationlow : durationhigh);
+                changePlayerOption(side, EventType.duration1p, down ? -1 : 1, countChangeDuration > 50 ? 10 : 0);
+                notifyPlayer(side, "Green number", String.valueOf(pc.getDuration() * 3 / 5));
+            }
+        }
+        if (!changing) {
+            timeChangeDuration = 0;
+            countChangeDuration = 0;
+        }
+    }
+
+    private PlayConfig getPlayConfig(int side) {
+        select.setViewSide(side);
+        try {
+            return select.getSelectedBarPlayConfig();
+        } finally {
+            select.setViewSide(0);
+        }
+    }
+
+    /** changes an option of one of two players */
+    private void changePlayerOption(int side, EventType option, int... args) {
+        select.setViewSide(side);
+        try {
+            if (args.length > 1) {
+                select.executeEvent(option, args[0], args[1]);
+            } else {
+                select.executeEvent(option, args[0]);
+            }
+        } finally {
+            select.setViewSide(0);
+        }
+    }
+
+    /** Skins show at most the options of one player */
+    private void notifyPlayer(int side, String option, String value) {
+        ImGuiNotify.replace("2-player mode " + side,
+                String.format("%dP %s   %s: %s", side + 1, select.main.getTwoPlayerMode().getPlayerName(side), option, value));
     }
 }

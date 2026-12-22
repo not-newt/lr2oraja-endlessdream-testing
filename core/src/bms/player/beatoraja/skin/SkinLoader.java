@@ -40,7 +40,7 @@ public abstract class SkinLoader {
      */
     public static Skin load(MainState state, SkinType skinType) {
         Skin skin = load(state, skinType, state.resource.getPlayerConfig().getSkin()[skinType.getId()]);
-        if(skin == null) {
+        if(skin == null && SkinConfig.Default.get(skinType) != null) {
             SkinConfig skinConfig = new SkinConfig();
             skinConfig.setPath(SkinConfig.Default.get(skinType).path);
             skinConfig.validate();

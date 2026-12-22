@@ -49,6 +49,19 @@ public class LaneRenderer {
 	private final PlayerConfig config;
 	private PlayConfig playconfig;
 
+	/**
+	 * the player whose lanes are drawn. In 2-player mode 0: 1P side, 1: 2P side; otherwise 0, for all lanes
+	 */
+	private final int side;
+	/** the number of players, and so of parts the lanes are divided into */
+	private final int sides;
+	/**
+	 * In 2-player mode, the renderer of the 1P side when the skin has no separate lane cover (or lift and hidden
+	 * cover) for the 2P side: both players then use the 1P side's, so that what is on the screen is true for both.
+	 */
+	private LaneRenderer coverowner = this;
+	private LaneRenderer liftowner = this;
+
 	private int currentduration;
 
 	private double basebpm;
@@ -64,8 +77,21 @@ public class LaneRenderer {
 	private static final float noteContractionTime = 150;
 
 	public LaneRenderer(BMSPlayer main, BMSModel model) {
+		this(main, model, 0, 1, main.resource.getPlayerConfig(),
+				main.resource.getPlayerConfig().getPlayConfig(model.getMode()).getPlayconfig());
+	}
+
+	/**
+	 * @param side the player whose lanes are drawn (0: 1P side, 1: 2P side)
+	 * @param sides the number of players
+	 * @param config the player's settings
+	 * @param playconfig the player's hi-speed and lane cover. It is not changed.
+	 */
+	LaneRenderer(BMSPlayer main, BMSModel model, int side, int sides, PlayerConfig config, PlayConfig playconfig) {
 
 		this.main = main;
+		this.side = side;
+		this.sides = sides;
 		Pixmap hp = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
 		hp.drawPixel(0, 0, Color.toIntBits(255, 255, 255, 255));
 		hp.dispose();
@@ -82,8 +108,8 @@ public class LaneRenderer {
 		}
 
 		this.skin = (PlaySkin) main.getSkin();
-		this.config = main.resource.getPlayerConfig();
-		this.playconfig = config.getPlayConfig(model.getMode()).getPlayconfig().clone();
+		this.config = config;
+		this.playconfig = playconfig.clone();
 
 		init(model);
 
@@ -144,11 +170,30 @@ public class LaneRenderer {
 			default -> basebpm;
 		};
 
-		this.setLanecover(playconfig.getLanecover());
+		this.setLanecover(getLanecover());
 		if (playconfig.getFixhispeed() != PlayConfig.FIX_HISPEED_OFF) {
 			basehispeed = playconfig.getHispeed();
 		}
 		this.hispeedmargin = playconfig.getHispeedMargin();
+	}
+
+	/**
+	 * Uses the lane cover, and the lift and hidden cover, of another player when the skin has none for this player.
+	 */
+	void shareCovers(LaneRenderer owner, boolean cover, boolean lift) {
+		coverowner = cover ? owner : this;
+		liftowner = lift ? owner : this;
+		resetHispeed(basebpm);
+	}
+
+	/** false when the lane cover is the other player's */
+	boolean hasOwnLanecover() {
+		return coverowner == this;
+	}
+
+	/** false when the lift and hidden cover are the other player's */
+	boolean hasOwnLift() {
+		return liftowner == this;
 	}
 
 	public float getHispeed() {
@@ -161,7 +206,7 @@ public class LaneRenderer {
 
 	public void setDuration(int gvalue) {
 		playconfig.setDuration(gvalue < 1 ? 1 : gvalue);
-		setLanecover(playconfig.getLanecover());
+		setLanecover(getLanecover());
 	}
 
 	public int getCurrentDuration() {
@@ -177,54 +222,59 @@ public class LaneRenderer {
 	}
 
 	public boolean isEnableLift() {
-		return playconfig.isEnablelift();
+		return liftowner.playconfig.isEnablelift();
 	}
 
 	public float getLiftRegion() {
-		return playconfig.getLift();
+		return liftowner.playconfig.getLift();
 	}
 
 	public void setLiftRegion(float liftRegion) {
-		playconfig.setLift(liftRegion < 0 ? 0 : (liftRegion > 1 ? 1 : liftRegion));
+		liftowner.playconfig.setLift(liftRegion < 0 ? 0 : (liftRegion > 1 ? 1 : liftRegion));
 	}
 
 	public float getLanecover() {
-		return playconfig.getLanecover();
+		return coverowner.playconfig.getLanecover();
 	}
 
 	public void resetHispeed(double targetbpm) {
 		if (playconfig.getFixhispeed() != PlayConfig.FIX_HISPEED_OFF) {
-			playconfig.setHispeed((float) ((2400f / (targetbpm / 100) / playconfig.getDuration()) * (1 - (playconfig.isEnablelanecover() ? playconfig.getLanecover() : 0))));
+			playconfig.setHispeed((float) ((2400f / (targetbpm / 100) / playconfig.getDuration()) * (1 - (isEnableLanecover() ? getLanecover() : 0))));
 		}
 	}
 	
 	public void setLanecover(float lanecover) {
-		playconfig.setLanecover(lanecover < 0 ? 0 : (lanecover > 1 ? 1 : lanecover));
+		coverowner.playconfig.setLanecover(lanecover < 0 ? 0 : (lanecover > 1 ? 1 : lanecover));
+		for (LaneRenderer renderer : main.getLanerenders()) {
+			if (renderer != this && renderer.coverowner == coverowner) {
+				renderer.resetHispeed(renderer.basebpm);
+			}
+		}
 		resetHispeed(basebpm);
 	}
 
 	public void setEnableLanecover(boolean b) {
-		playconfig.setEnablelanecover(b);
+		coverowner.playconfig.setEnablelanecover(b);
 	}
 
 	public boolean isEnableLanecover() {
-		return playconfig.isEnablelanecover();
+		return coverowner.playconfig.isEnablelanecover();
 	}
 
 	public float getHiddenCover() {
-		return playconfig.getHidden();
+		return liftowner.playconfig.getHidden();
 	}
 
 	public void setHiddenCover(float hiddenCover) {
-		playconfig.setHidden(hiddenCover < 0 ? 0 : (hiddenCover > 1 ? 1 : hiddenCover));
+		liftowner.playconfig.setHidden(hiddenCover < 0 ? 0 : (hiddenCover > 1 ? 1 : hiddenCover));
 	}
 
 	public void setEnableHidden(boolean b) {
-		playconfig.setEnablehidden(b);
+		liftowner.playconfig.setEnablehidden(b);
 	}
 
 	public boolean isEnableHidden() {
-		return playconfig.isEnablehidden();
+		return liftowner.playconfig.isEnablehidden();
 	}
 
 	public void changeHispeed(boolean b) {
@@ -261,6 +311,14 @@ public class LaneRenderer {
 		return timer.isTimerOn(TIMER_PLAY) ? TIMER_PLAY : (timer.isTimerOn(141) ? 141 : -1);
 	}
 
+	/** the part of this player, of skin objects that are there once for each lane group */
+	private <T> T[] own(T[] groups) {
+		if (sides == 1 || groups == null) {
+			return groups;
+		}
+		return groups.length > side ? Arrays.copyOfRange(groups, side, side + 1) : Arrays.copyOf(groups, 0);
+	}
+
 	/**
 	 * @param nowmicrotime the frame's clock in microseconds (TimerManager.getNowMicroTime())
 	 */
@@ -291,7 +349,10 @@ public class LaneRenderer {
 		final boolean showTimeline = (main.getState() == BMSPlayer.STATE_PRACTICE);
 
 		final float hispeed = main.getState() != BMSPlayer.STATE_PRACTICE ? playconfig.getHispeed() : 1.0f;
-		final Rectangle[] playerr = skin.getLaneGroupRegion();
+		// the lanes and lane groups of this player
+		final int firstLane = lanes.length / sides * side;
+		final int laneLimit = lanes.length / sides * (side + 1);
+		final Rectangle[] playerr = own(skin.getLaneGroupRegion());
 		double bpm = model.getBpm();
 		double nbpm = bpm;
 		double nscroll = 1.0;
@@ -303,25 +364,26 @@ public class LaneRenderer {
 		final double region = nscroll > 0 ? (240000 / nbpm / hispeed) / nscroll : 0;
 		// double sect = (bpm / 60) * 4 * 1000;
 		// TODO hu,hlをレーン毎に変更
-		final double hu = lanes[0].region.y + lanes[0].region.height;
-		final double hl = playconfig.isEnablelift() ? lanes[0].region.y + lanes[0].region.height * playconfig.getLift() : lanes[0].region.y;
+		final Rectangle laneRegion = lanes[firstLane].region;
+		final double hu = laneRegion.y + laneRegion.height;
+		final double hl = isEnableLift() ? laneRegion.y + laneRegion.height * getLiftRegion() : laneRegion.y;
 		final double rxhs = (hu - hl) * hispeed;
 		double y = hl;
 
-		final float lanecover = playconfig.isEnablelanecover() ? playconfig.getLanecover() : 0;
+		final float lanecover = isEnableLanecover() ? getLanecover() : 0;
 		currentduration = (int) Math.round(region * (1 - lanecover));
 		
-		main.main.getOffset(OFFSET_LIFT).y = (float) (hl - lanes[0].region.y);
-		main.main.getOffset(OFFSET_LANECOVER).y = (float) ((hl - hu) * lanecover);
+		main.main.getOffset(side == 0 ? OFFSET_LIFT : OFFSET_LIFT_2P).y = (float) (hl - laneRegion.y);
+		main.main.getOffset(side == 0 ? OFFSET_LANECOVER : OFFSET_LANECOVER_2P).y = (float) ((hl - hu) * lanecover);
 		// TODO HIDDENとLIFT混在の必要性とHIDDENの必要性
-		final SkinOffset hidden = main.main.getOffset(OFFSET_HIDDEN_COVER);
-		if (playconfig.isEnablehidden()) {
+		final SkinOffset hidden = main.main.getOffset(side == 0 ? OFFSET_HIDDEN_COVER : OFFSET_HIDDEN_COVER_2P);
+		if (isEnableHidden()) {
 			hidden.a = 0;
-			if (playconfig.isEnablelift()) {
-				hidden.y =  (1 - playconfig.getLift()) * playconfig.getHidden()
-						* skin.getLaneRegion()[0].height;
+			if (isEnableLift()) {
+				hidden.y =  (1 - getLiftRegion()) * getHiddenCover()
+						* skin.getLaneRegion()[firstLane].height;
 			} else {
-				hidden.y = playconfig.getHidden() * skin.getLaneRegion()[0].height;
+				hidden.y = getHiddenCover() * skin.getLaneRegion()[firstLane].height;
 			}
 		} else {
 			hidden.a = -255;
@@ -331,7 +393,7 @@ public class LaneRenderer {
 		if (config.isShowjudgearea()) {
 			final Color[] color = { Color.valueOf("0000ff20"), Color.valueOf("00ff0020"), Color.valueOf("ffff0020"),
 					Color.valueOf("ff800020"), Color.valueOf("ff000020") };
-			for (int lane = 0; lane < lanes.length; lane++) {
+			for (int lane = firstLane; lane < laneLimit; lane++) {
 				final long[][] judgetime = main.getJudgeManager().getJudgeTimeRegion(lane);
 				for (int i = pos; i < timelines.length; i++) {
 					final TimeLine tl = timelines[i];
@@ -401,7 +463,7 @@ public class LaneRenderer {
 					y += tl.getSection() * (tl.getMicroTime() - microtime) / tl.getMicroTime() * rxhs;
 				}
 				if (showTimeline && (i > 0 && (tl.getTime() / 1000) > (timelines[i - 1].getTime() / 1000))) {
-					for (SkinImage line : skin.getTimeLine()) {
+					for (SkinImage line : own(skin.getTimeLine())) {
 						line.draw(sprite, time, main, 0, (int) (y - hl));
 					}
 					for (Rectangle r : playerr) {
@@ -415,7 +477,7 @@ public class LaneRenderer {
 
 				if (config.isBpmguide() || showTimeline) {
 					if (tl.getBPM() != nbpm) {
-						for (SkinImage line : skin.getBPMLine()) {
+						for (SkinImage line : own(skin.getBPMLine())) {
 							line.draw(sprite, time, main, 0, (int) (y - hl));
 						}
 						for (Rectangle r : playerr) {
@@ -428,7 +490,7 @@ public class LaneRenderer {
 
 					}
 					if (tl.getStop() > 0) {
-						for (SkinImage line : skin.getStopLine()) {
+						for (SkinImage line : own(skin.getStopLine())) {
 							line.draw(sprite, time, main, 0, (int) (y - hl));
 						}
 						for (Rectangle r : playerr) {
@@ -442,14 +504,14 @@ public class LaneRenderer {
 				}
 				// 小節線描画
 				if (tl.getSectionLine()) {
-					for (SkinImage line : skin.getLine()) {
+					for (SkinImage line : own(skin.getLine())) {
 						line.draw(sprite, time, main, 0, (int) (y - hl));
 					}
 				}
 				nbpm = tl.getBPM();
 			} else if (pos == i - 1) {
 				boolean b = true;
-				for (int lane = 0; lane < lanes.length; lane++) {
+				for (int lane = firstLane; lane < laneLimit; lane++) {
 					final Note note = tl.getNote(lane);
 					if (note != null && ((note instanceof LongNote ln && (ln.isEnd() ? ln : ln.getPair()).getMicroTime() >= microtime)
 							|| (config.isShowpastnote() && note instanceof NormalNote && note.getState() == 0))) {
@@ -516,7 +578,7 @@ public class LaneRenderer {
 				}
 			}
 			// ノート描画
-			for (int lane = 0; lane < lanes.length; lane++) {
+			for (int lane = firstLane; lane < laneLimit; lane++) {
 				final float scale = lanes[lane].scale;
 				final Note note = tl.getNote(lane);
 				if (note != null) {
@@ -601,12 +663,12 @@ public class LaneRenderer {
 		
 		//PMS見逃しPOOR描画
 		// TODO dstnote2をレーン毎に変更
-		if (lanes[0].dstnote2 != Integer.MIN_VALUE) {
+		if (lanes[firstLane].dstnote2 != Integer.MIN_VALUE) {
 			//遅BADからノースピの速度で落下
-			final long badTime = Math.abs( main.getJudgeManager().getJudgeTable(false)[2][0] );
+			final long badTime = Math.abs( main.getJudgeManager().getJudgeTable(side, false)[2][0] );
 			double stopTime;
-			double orgy2 = lanes[0].dstnote2;
-			if(orgy2 < -lanes[0].region.height) orgy2 = -lanes[0].region.height;
+			double orgy2 = lanes[firstLane].dstnote2;
+			if(orgy2 < -laneRegion.height) orgy2 = -laneRegion.height;
 			if(orgy2 > orgy) orgy2 = orgy;
 			final double rxhs2 = (hu - hl);
 			int nowPos = timelines.length - 1;
@@ -644,7 +706,7 @@ public class LaneRenderer {
 					}
 				}
 				// ノート描画
-				for (int lane = 0; lane < lanes.length; lane++) {
+				for (int lane = firstLane; lane < laneLimit; lane++) {
 					final float scale = lanes[lane].scale;
 					final Note note = tl.getNote(lane);
 					if (note != null) {

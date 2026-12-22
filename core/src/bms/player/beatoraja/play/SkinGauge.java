@@ -101,7 +101,7 @@ public class SkinGauge extends SkinObject {
 		if(state instanceof BMSPlayer) {
 			gauge = ((BMSPlayer) state).getGauge();
 		} else if(state instanceof AbstractResult) {
-			gauge = state.resource.getGrooveGauge();
+			gauge = ((AbstractResult) state).getGrooveGauge();
 		}
 		if (gauge == null) {
 			draw = false;
@@ -161,7 +161,7 @@ public class SkinGauge extends SkinObject {
 			PlayerResource resource = state.resource;
 			FloatArray gaugeTransition;
 			if(state instanceof MusicResult) {
-				gaugeTransition = resource.getGauge()[type];
+				gaugeTransition = ((AbstractResult) state).getGaugeLog()[type];
 			} else {
 				gaugeTransition = resource.getCourseGauge().get(resource.getCourseGauge().size - 1)[type];
 			}

@@ -59,17 +59,15 @@ public class StringPropertyFactory {
 				final PlayerInformation rival = selector.getRival();
 				return rival != null ? rival.getName() : "";
 			} else {
-				final ScoreData rival = state.resource.getTargetScoreData();
-				return rival != null ? rival.getPlayer() : "";
+				return state.getPlayerName(true);
 			}
 		}),
-		player(2, (state) -> (state.resource.getPlayerConfig().getName())),
+		player(2, (state) -> (state.getPlayerName(false))),
 		target(3, (state) -> {
 			if (state instanceof MusicSelector) {
 				return TargetProperty.getTargetName(state.resource.getPlayerConfig().getTargetid());					
 			} else {
-				final ScoreData target = state.resource.getTargetScoreData();
-				return target != null ? target.getPlayer() : "";
+				return state.getPlayerName(true);
 			}
 		}),
 		title(10, (state) -> {

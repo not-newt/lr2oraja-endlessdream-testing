@@ -4,6 +4,7 @@ import static bms.player.beatoraja.ClearType.*;
 import static bms.player.beatoraja.skin.SkinProperty.*;
 
 import bms.model.Mode;
+import bms.player.beatoraja.input.BMSPlayerInputProcessor;
 import bms.player.beatoraja.*;
 import bms.player.beatoraja.ScoreData.SongTrophy;
 import bms.player.beatoraja.ir.RankingData;
@@ -62,6 +63,10 @@ public class BooleanPropertyFactory {
 			result = getBooleanProperty0(id);
 		}
 
+		if (result == null) {
+			result = getBooleanProperty2P(id);
+		}
+
 		if (result != null) {
 			if(optionid < 0) {
 				final BooleanProperty dc = result;
@@ -84,6 +89,65 @@ public class BooleanPropertyFactory {
 		return result;
 	}
 	
+	/**
+	 * A property with the value of the 2P side in 2-player mode, and false otherwise
+	 */
+	private static BooleanProperty player2(BooleanProperty property) {
+		return new BooleanProperty() {
+			@Override
+			public boolean isStatic(MainState state) {
+				return property.isStatic(state);
+			}
+
+			@Override
+			public boolean get(MainState state) {
+				if (!state.isTwoPlayer()) {
+					return false;
+				}
+				final int side = state.getViewSide();
+				state.setViewSide(1);
+				try {
+					return property.get(state);
+				} finally {
+					state.setViewSide(side);
+				}
+			}
+		};
+	}
+
+	/**
+	 * The options of the 2P side and of the play style, the same as in beatoraja's BATTLE and LR2
+	 */
+	private static BooleanProperty getBooleanProperty2P(int optionid) {
+		if (optionid >= OPTION_2P_AAA && optionid <= OPTION_2P_F) {
+			return player2(getBooleanProperty(OPTION_1P_AAA + optionid - OPTION_2P_AAA));
+		}
+		if (optionid >= OPTION_RESULT_AAA_2P && optionid <= OPTION_RESULT_F_2P) {
+			return player2(getBooleanProperty(OPTION_RESULT_AAA_1P + optionid - OPTION_RESULT_AAA_2P));
+		}
+		switch (optionid) {
+		case OPTION_GAUGE_GROOVE_2P:
+			return player2(getBooleanProperty(OPTION_GAUGE_GROOVE));
+		case OPTION_GAUGE_HARD_2P:
+			return player2(getBooleanProperty(OPTION_GAUGE_HARD));
+		case OPTION_GAUGE_EX_2P:
+			return player2(getBooleanProperty(OPTION_GAUGE_EX));
+		case OPTION_PLAYSTYLE_DOUBLE:
+			return new DrawProperty(DrawProperty.TYPE_NO_STATIC, (state) -> (!state.isTwoPlayer() && isDouble(state)));
+		case OPTION_PLAYSTYLE_BATTLE:
+		case OPTION_PLAYSTYLE_BATTLE_OR_GHOST_BATTLE:
+			return new DrawProperty(DrawProperty.TYPE_NO_STATIC, (state) -> (state.isTwoPlayer()));
+		case OPTION_PLAYSTYLE_DOUBLE_OR_BATTLE:
+			return new DrawProperty(DrawProperty.TYPE_NO_STATIC, (state) -> (state.isTwoPlayer() || isDouble(state)));
+		}
+		return null;
+	}
+
+	private static boolean isDouble(MainState state) {
+		final Mode mode = state instanceof BMSPlayer player ? player.getMode() : null;
+		return mode != null && mode.player == 2;
+	}
+
 	private static BooleanProperty getBooleanProperty0(int optionid) {
 		switch (optionid) {
 		case OPTION_TABLE_SONG:
@@ -496,13 +560,19 @@ public class BooleanPropertyFactory {
 				(state) -> (state.getJudgeCount(5, true) + state.getJudgeCount(5, false) > 0))),
 		
 		lanecover1_changing(OPTION_LANECOVER1_CHANGING, new DrawProperty(DrawProperty.TYPE_NO_STATIC,
-				(state) -> (state.main.getInputProcessor().startPressed() || state.main.getInputProcessor().isSelectPressed()))),
+				(state) -> {
+					final BMSPlayerInputProcessor input = state.main.getInputProcessor();
+					if (state instanceof BMSPlayer && state.isTwoPlayer()) {
+						return input.startPressed(state.getViewSide()) || input.isSelectPressed(state.getViewSide());
+					}
+					return input.startPressed() || input.isSelectPressed();
+				})),
 		lanecover1_on(OPTION_LANECOVER1_ON, new DrawProperty(DrawProperty.TYPE_NO_STATIC,
-				(state) -> ((state instanceof BMSPlayer) ? ((BMSPlayer) state).getLanerender().getPlayConfig().isEnablelanecover() : false))),
+				(state) -> ((state instanceof BMSPlayer) ? ((BMSPlayer) state).getLanerender().isEnableLanecover() : false))),
 		lift1_on(OPTION_LIFT1_ON, new DrawProperty(DrawProperty.TYPE_NO_STATIC,
-				(state) -> ((state instanceof BMSPlayer) ? ((BMSPlayer) state).getLanerender().getPlayConfig().isEnablelift() : false))),
+				(state) -> ((state instanceof BMSPlayer) ? ((BMSPlayer) state).getLanerender().isEnableLift() : false))),
 		hidden1_on(OPTION_HIDDEN1_ON, new DrawProperty(DrawProperty.TYPE_NO_STATIC,
-				(state) -> ((state instanceof BMSPlayer) ? ((BMSPlayer) state).getLanerender().getPlayConfig().isEnablehidden() : false))),
+				(state) -> ((state instanceof BMSPlayer) ? ((BMSPlayer) state).getLanerender().isEnableHidden() : false))),
 		border_or_more_1p(OPTION_1P_BORDER_OR_MORE, new DrawProperty(DrawProperty.TYPE_NO_STATIC,
 				(state) -> ((state instanceof BMSPlayer) ? ((BMSPlayer) state).getGauge().getGauge().isQualified() : false))),
 
@@ -574,17 +644,19 @@ public class BooleanPropertyFactory {
 		draw_scorerank(OPTION_DRAW_SCORERANK, new DrawProperty(DrawProperty.TYPE_NO_STATIC,
 				(state) -> (state.getScoreDataProperty().getNowRate() == state.getScoreDataProperty().getBestScoreRate()))),
 		update_target(OPTION_UPDATE_TARGET, new DrawProperty(DrawProperty.TYPE_NO_STATIC,
-				(state) -> ((state instanceof AbstractResult) ? state.main.getPlayerResource().getScoreData().getExscore() > state.getScoreDataProperty().getRivalScore() : false))),
+				(state) -> ((state instanceof AbstractResult) ? ((AbstractResult) state).getNewScore().getExscore() > state.getScoreDataProperty().getRivalScore() : false))),
 		draw_target(OPTION_DRAW_TARGET, new DrawProperty(DrawProperty.TYPE_NO_STATIC,
-				(state) -> ((state instanceof AbstractResult) ? state.main.getPlayerResource().getScoreData().getExscore() == state.getScoreDataProperty().getRivalScore() : false))),
+				(state) -> ((state instanceof AbstractResult) ? ((AbstractResult) state).getNewScore().getExscore() == state.getScoreDataProperty().getRivalScore() : false))),
 
 		result_clear(OPTION_RESULT_CLEAR,new DrawProperty(DrawProperty.TYPE_NO_STATIC, (state) -> {
-			final ScoreData score = state.main.getPlayerResource().getScoreData();
+			final ScoreData score = state instanceof AbstractResult result && state.isTwoPlayer() ? result.getNewScore()
+					: state.main.getPlayerResource().getScoreData();
 			final ScoreData cscore = state.main.getPlayerResource().getCourseScoreData();
 			return score.getClear() != Failed.id && (cscore == null || cscore.getClear() != Failed.id);
 		})),
 		result_fail(OPTION_RESULT_FAIL,new DrawProperty(DrawProperty.TYPE_NO_STATIC, (state) -> {
-			final ScoreData score = state.main.getPlayerResource().getScoreData();
+			final ScoreData score = state instanceof AbstractResult result && state.isTwoPlayer() ? result.getNewScore()
+					: state.main.getPlayerResource().getScoreData();
 			final ScoreData cscore = state.main.getPlayerResource().getCourseScoreData();
 			return score.getClear() == Failed.id || (cscore != null && cscore.getClear() == Failed.id);
 		})),
@@ -661,7 +733,8 @@ public class BooleanPropertyFactory {
 							return playConfig.isEnableConstant();
 						}
 					} else if (state instanceof BMSPlayer player) {
-						return player.resource.getPlayerConfig().getPlayConfig(player.getMode()).getPlayconfig().isEnableConstant();
+						return player.isTwoPlayer() ? player.getLanerender().getPlayConfig().isEnableConstant()
+								: player.resource.getPlayerConfig().getPlayConfig(player.getMode()).getPlayconfig().isEnableConstant();
 					}
 					return false;
 				})

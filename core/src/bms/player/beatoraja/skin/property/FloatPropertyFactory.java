@@ -8,6 +8,7 @@ import bms.player.beatoraja.PlayConfig;
 import bms.player.beatoraja.config.SkinConfiguration;
 import bms.player.beatoraja.ir.RankingData;
 import bms.player.beatoraja.play.BMSPlayer;
+import bms.player.beatoraja.play.LaneRenderer;
 import bms.player.beatoraja.select.MusicSelector;
 import bms.player.beatoraja.select.bar.Bar;
 import bms.player.beatoraja.select.bar.GradeBar;
@@ -132,6 +133,14 @@ public class FloatPropertyFactory {
 		return null;
 	}
 
+	/** the part of the lane covered by the lane cover */
+	private static float getLanecover(LaneRenderer lanerender) {
+		if (!lanerender.isEnableLanecover()) {
+			return 0;
+		}
+		return lanerender.getLanecover() * (lanerender.isEnableLift() ? 1 - lanerender.getLiftRegion() : 1);
+	}
+
 	private static FloatProperty createMusicProgress() {
 		return (state) -> {
 			if (state instanceof BMSPlayer) {
@@ -155,32 +164,9 @@ public class FloatPropertyFactory {
 						select.getBarManager().setSelectedPosition(value);
 					}
 				}),
-		lanecover(4, (state) -> {
-			if (state instanceof BMSPlayer) {
-				final PlayConfig pc = ((BMSPlayer) state).getLanerender().getPlayConfig();
-				if (pc.isEnablelanecover()) {
-					float lane = pc.getLanecover();
-					if (pc.isEnablelift()) {
-						lane = lane * (1 - pc.getLift());
-					}
-					return lane;
-				}
-			}
-			return 0;
-		}),
-		lanecover2(5, (state) -> {
-			if (state instanceof BMSPlayer) {
-				final PlayConfig pc = ((BMSPlayer) state).getLanerender().getPlayConfig();
-				if (pc.isEnablelanecover()) {
-					float lane = pc.getLanecover();
-					if (pc.isEnablelift()) {
-						lane = lane * (1 - pc.getLift());
-					}
-					return lane;
-				}
-			}
-			return 0;
-		}),
+		lanecover(4, (state) -> (state instanceof BMSPlayer player ? getLanecover(player.getLanerender()) : 0)),
+		/** the lane cover of the 2P side in 2-player mode; the same as lanecover otherwise */
+		lanecover2(5, (state) -> (state instanceof BMSPlayer player ? getLanecover(player.getLanerender(1)) : 0)),
 		music_progress(6, createMusicProgress()),
 		skinselect_position(7,
 				(state) -> ((state instanceof SkinConfiguration) ? ((SkinConfiguration) state).getSkinSelectPosition() : 0),
@@ -421,7 +407,7 @@ public class FloatPropertyFactory {
 				return ((BMSPlayer) state).getLanerender().getHispeed();
 			} else if (state.main.getPlayerResource().getSongdata() != null) {
 				var song = state.main.getPlayerResource().getSongdata();
-				var pc = state.main.getPlayerResource().getPlayerConfig().getPlayConfig(song.getMode())
+				var pc = state.getPlayerConfig().getPlayConfig(song.getMode())
 						.getPlayconfig();
 				return pc.getHispeed();
 			}
@@ -433,7 +419,8 @@ public class FloatPropertyFactory {
 			}
 			if (state instanceof AbstractResult) {
 				final int gaugeType = ((AbstractResult) state).getGaugeType();
-				return state.resource.getGauge()[gaugeType].get(state.resource.getGauge()[gaugeType].size - 1);
+				final var gauge = ((AbstractResult) state).getGaugeLog()[gaugeType];
+				return gauge.get(gauge.size - 1);
 			}
 			return Float.MIN_VALUE;
 		}),

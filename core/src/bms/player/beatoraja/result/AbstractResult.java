@@ -5,12 +5,14 @@ import static bms.player.beatoraja.ClearType.NoPlay;
 import java.util.Arrays;
 
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.utils.FloatArray;
 
 import bms.player.beatoraja.MainController;
 import bms.player.beatoraja.MainState;
 import bms.player.beatoraja.ScoreData;
 import bms.player.beatoraja.input.BMSPlayerInputProcessor;
 import bms.player.beatoraja.ir.RankingData;
+import bms.player.beatoraja.play.GrooveGauge;
 
 public abstract class AbstractResult extends MainState {
 
@@ -212,6 +214,16 @@ public abstract class AbstractResult extends MainState {
 
 	public int getGaugeType() {
 		return gaugeType;
+	}
+
+	/** The gauge at the end of the song */
+	public GrooveGauge getGrooveGauge() {
+		return resource.getGrooveGauge();
+	}
+
+	/** The gauge during the song, for each gauge type */
+	public FloatArray[] getGaugeLog() {
+		return resource.getGauge();
 	}
 	
 	public int getState() {

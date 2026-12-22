@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.*;
 
 import bms.player.beatoraja.*;
+import bms.player.beatoraja.play.GrooveGauge;
 import bms.player.beatoraja.play.GrooveGauge.Gauge;
 import bms.player.beatoraja.skin.Skin.SkinObjectRenderer;
 import bms.player.beatoraja.skin.SkinObject;
@@ -114,15 +115,19 @@ public class SkinGaugeGraphObject extends SkinObject {
 		render = time >= delay ? 1.0f : (float) time / delay;
 
 		final PlayerResource resource = state.resource;
-		int type = resource.getGrooveGauge().getType();
-		if(state instanceof AbstractResult) {
-			type = ((AbstractResult) state).gaugeType;
+		GrooveGauge gauge = resource.getGrooveGauge();
+		FloatArray[] gaugelog = resource.getGauge();
+		int type = gauge.getType();
+		if(state instanceof AbstractResult result) {
+			gauge = result.getGrooveGauge();
+			gaugelog = result.getGaugeLog();
+			type = result.getGaugeType();
 		}
 
 		if(currentType != type) {
 			redraw = true;
 			currentType = type;
-			gaugehistory = resource.getGauge()[currentType];
+			gaugehistory = gaugelog[currentType];
 			section = new IntArray();
 			if (state instanceof CourseResult) {
 				gaugehistory = new FloatArray();
@@ -131,7 +136,7 @@ public class SkinGaugeGraphObject extends SkinObject {
 					section.add((section.size > 0 ? section.get(section.size - 1) : 0) + l[currentType].size);
 				}
 			}
-			gg = resource.getGrooveGauge().getGauge(currentType);
+			gg = gauge.getGauge(currentType);
 		}
 		super.prepare(time, state);
 	}

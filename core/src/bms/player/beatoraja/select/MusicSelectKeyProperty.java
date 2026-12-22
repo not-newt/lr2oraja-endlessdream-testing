@@ -102,6 +102,24 @@ public enum MusicSelectKeyProperty {
 		return false;
 	}
 
+	/**
+	 * Whether a key of one of two players was pressed
+	 *
+	 * @param side 0: 1P side (the first half of the keys), 1: 2P side
+	 * @param resetState true to report each press once
+	 */
+	public boolean isPressed(BMSPlayerInputProcessor input, MusicSelectKey code, boolean resetState, int side) {
+		final int keys = assign.length / 2;
+		for (int i = side * keys; i < (side + 1) * keys; i++) {
+			for (MusicSelectKey key : assign[i]) {
+				if (code == key && input.getKeyState(i) && (!resetState || input.resetKeyChangedTime(i))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
     public enum MusicSelectKey {
         PLAY,AUTO,REPLAY,UP,DOWN,FOLDER_OPEN,FOLDER_CLOSE,PRACTICE,
         OPTION1_UP, OPTION1_DOWN, GAUGE_UP, GAUGE_DOWN, OPTIONDP_UP, OPTIONDP_DOWN, HSFIX_UP, HSFIX_DOWN, OPTION2_UP, OPTION2_DOWN, TARGET_UP, TARGET_DOWN,

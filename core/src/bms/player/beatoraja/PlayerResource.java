@@ -8,6 +8,7 @@ import bms.player.beatoraja.audio.BMSLoudnessAnalyzer;
 import bms.player.beatoraja.ir.RankingData;
 import bms.player.beatoraja.play.BMSPlayerRule;
 import bms.player.beatoraja.play.GrooveGauge;
+import bms.player.beatoraja.play.TwoPlayerSide;
 import bms.player.beatoraja.play.bga.BGAProcessor;
 import bms.player.beatoraja.song.SongData;
 import com.badlogic.gdx.utils.Array;
@@ -82,6 +83,11 @@ public final class PlayerResource {
 	 */
 	private FloatArray[] gauge;
 
+	/**
+	 * the players of the song in 2-player mode, null when it was played by one player
+	 */
+	private TwoPlayerSide[] twoplayer;
+
 	private ReplayData replay;
 
 	private ReplayData playinfo;
@@ -155,6 +161,7 @@ public final class PlayerResource {
 		courseindex = 0;
 		cscore = null;
 		score = null;
+		twoplayer = null;
 //		rscore = null;
 		tscore = null;
 		gauge = null;
@@ -384,6 +391,18 @@ public final class PlayerResource {
 
 	public void setGauge(FloatArray[] gauge) {
 		this.gauge = gauge;
+	}
+
+	/**
+	 * The players of the song that is played or whose result is shown in 2-player mode (0: 1P side, 1: 2P side), or
+	 * null when there is one player. The other score and gauge values here are then those of the 1P side.
+	 */
+	public TwoPlayerSide[] getTwoPlayerSides() {
+		return twoplayer;
+	}
+
+	public void setTwoPlayerSides(TwoPlayerSide[] twoplayer) {
+		this.twoplayer = twoplayer;
 	}
 
 	public GrooveGauge getGrooveGauge() {

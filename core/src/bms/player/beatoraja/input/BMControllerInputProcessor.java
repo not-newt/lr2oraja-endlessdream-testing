@@ -39,6 +39,10 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
 	 */
 	private int select = BMKeys.BUTTON_10;
 	/**
+	 * The side the controller plays on (0: 1P, 1: 2P), for START and SELECT; NO_SIDE when it has none
+	 */
+	private volatile int side = BMSPlayerInputProcessor.NO_SIDE;
+	/**
 	 * 各AXIS値(-1.0 - 1.0)
 	 */
 	private float[] axis = new float[AXIS_LENGTH];
@@ -198,11 +202,11 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
 		}
 
 		if (start >= 0 && start < BMKeys.MAXID && buttonchanged[start]) {
-			this.bmsPlayerInputProcessor.startChanged(buttonstate[start]);
+			this.bmsPlayerInputProcessor.startChanged(buttonstate[start], side);
 			buttonchanged[start] = false;
 		}
         if (select >= 0 && select < BMKeys.MAXID && buttonchanged[select]) {
-            this.bmsPlayerInputProcessor.setSelectPressed(buttonstate[select]);
+            this.bmsPlayerInputProcessor.setSelectPressed(buttonstate[select], side);
             buttonchanged[select] = false;
         }
 
@@ -296,6 +300,19 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
 
 	public void setEnable(boolean enabled) {
 		this.enabled = enabled;
+	}
+
+	/**
+	 * Sets the side the controller plays on. START and SELECT that are held stay with the old side, so they are
+	 * released there.
+	 */
+	void setSide(int side) {
+		final int prev = this.side;
+		if (prev != side) {
+			this.side = side;
+			this.bmsPlayerInputProcessor.startChanged(false, prev);
+			this.bmsPlayerInputProcessor.setSelectPressed(false, prev);
+		}
 	}
 
 	public static class BMKeys {

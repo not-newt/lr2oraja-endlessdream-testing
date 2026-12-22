@@ -1,7 +1,9 @@
 package bms.player.beatoraja.skin.json;
 
 import static bms.player.beatoraja.skin.SkinProperty.OFFSET_HIDDEN_COVER;
+import static bms.player.beatoraja.skin.SkinProperty.OFFSET_HIDDEN_COVER_2P;
 import static bms.player.beatoraja.skin.SkinProperty.OFFSET_LIFT;
+import static bms.player.beatoraja.skin.SkinProperty.OFFSET_LIFT_2P;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -20,6 +22,11 @@ public class JsonPlaySkinObjectLoader extends JsonSkinObjectLoader<PlaySkin> {
 
 	public JsonPlaySkinObjectLoader(JSONSkinLoader loader) {
 		super(loader);
+	}
+
+	/** the offset with the lift of the player the object belongs to */
+	private static int liftOffset(JsonSkin.Destination dst) {
+		return dst.player == 1 ? OFFSET_LIFT_2P : OFFSET_LIFT;
 	}
 
 	@Override
@@ -192,8 +199,9 @@ public class JsonPlaySkinObjectLoader extends JsonSkinObjectLoader<PlaySkin> {
 					((SkinHidden) obj).setDisapearLineLinkLift(img.isDisapearLineLinkLift);
 					int[] offsets = new int[dst.offsets.length + 2];
                     System.arraycopy(dst.offsets, 0, offsets, 0, dst.offsets.length);
-					offsets[dst.offsets.length] = OFFSET_LIFT;
-					offsets[dst.offsets.length + 1] = OFFSET_HIDDEN_COVER;
+					offsets[dst.offsets.length] = liftOffset(dst);
+					offsets[dst.offsets.length + 1] = dst.player == 1 ? OFFSET_HIDDEN_COVER_2P : OFFSET_HIDDEN_COVER;
+					((SkinHidden) obj).setLiftOffset(liftOffset(dst));
 					dst.offsets = offsets;								
 				}
 				return obj;
@@ -209,7 +217,8 @@ public class JsonPlaySkinObjectLoader extends JsonSkinObjectLoader<PlaySkin> {
 					((SkinHidden) obj).setDisapearLineLinkLift(img.isDisapearLineLinkLift);
 					int[] offsets = new int[dst.offsets.length + 2];
                     System.arraycopy(dst.offsets, 0, offsets, 0, dst.offsets.length);
-					offsets[dst.offsets.length] = OFFSET_LIFT;
+					offsets[dst.offsets.length] = liftOffset(dst);
+					((SkinHidden) obj).setLiftOffset(liftOffset(dst));
 					dst.offsets = offsets;
 					return obj;
 				}

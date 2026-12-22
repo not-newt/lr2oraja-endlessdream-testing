@@ -596,6 +596,7 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 
 						gauger.setStarttime(values[17]);
 						gauger.setEndtime(values[18]);
+						gauger.setPlayer(values[1]);
 
 						skin.add(gauger);
 					}
@@ -682,6 +683,7 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 
 						gauger.setStarttime(values[17]);
 						gauger.setEndtime(values[18]);
+						gauger.setPlayer(values[1]);
 
 						skin.add(gauger);
 					}
@@ -718,7 +720,7 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 	protected S loadSkin(S skin, MainState state, IntIntMap option) throws IOException {
 		this.skin = skin;
 		this.state = state;
-		mode = skin.header.getSkinType().getMode();
+		mode = skin.header.getSkinType().getLaneMode();
 
 		for (CustomOption opt : skin.header.getCustomOptions()) {
 			int value = opt.getSelectedOption();
@@ -868,6 +870,9 @@ public abstract class LR2SkinCSVLoader<S extends Skin> extends LR2SkinLoader {
 		case PLAY_9KEYS:
 		case PLAY_10KEYS:
 		case PLAY_14KEYS:
+		case PLAY_5KEYS_BATTLE:
+		case PLAY_7KEYS_BATTLE:
+		case PLAY_9KEYS_BATTLE:
 			return new LR2PlaySkinLoader(type, src, c);
 		case RESULT:
 			return new LR2ResultSkinLoader(src, c);

@@ -439,6 +439,8 @@ public class JsonSkin {
 		public BooleanProperty draw;
 		public Animation[] dst = new Animation[0];
 		public Rect mouseRect;
+		/** the player whose values the object shows: 0: 1P side, 1: 2P side in 2-player mode */
+		public int player;
 	}
 
 	public static class Rect {

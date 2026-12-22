@@ -198,6 +198,28 @@ public class Config implements Validatable {
 
 	private int irSendCount = 5;
 
+	/**
+	 * 2-player mode: two players play the same 5/7-key song side by side, each with their own profile
+	 */
+	private boolean twoPlayer = false;
+	/**
+	 * 2-player mode: the profile (folder name) of the 1P and the 2P side. Empty: guest
+	 */
+	private String[] twoPlayerProfile = {"", ""};
+	/**
+	 * 2-player mode: the controller of the 1P and the 2P side. Empty: the one in the profile's key config
+	 */
+	private String[] twoPlayerController = {"", ""};
+	/**
+	 * 2-player mode: save each player's score to their own profile
+	 */
+	private boolean twoPlayerSaveScore = true;
+	/**
+	 * 2-player mode: when both players use the same RANDOM, mirror the lanes of the 2P side, so that both have the same
+	 * notes from the scratch outwards. Otherwise both have the same lanes from left to right.
+	 */
+	private boolean twoPlayerMirrorRandom = true;
+
 	private boolean useDiscordRPC = false;
 	private boolean setClipboardScreenshot = false;
 	private String monitorName = "";
@@ -841,6 +863,47 @@ public class Config implements Validatable {
 		}
 	}
 
+	public boolean isTwoPlayer() {
+		return twoPlayer;
+	}
+
+	public void setTwoPlayer(boolean twoPlayer) {
+		this.twoPlayer = twoPlayer;
+	}
+
+	public String[] getTwoPlayerProfile() {
+		return twoPlayerProfile;
+	}
+
+	public String[] getTwoPlayerController() {
+		return twoPlayerController;
+	}
+
+	public boolean isTwoPlayerSaveScore() {
+		return twoPlayerSaveScore;
+	}
+
+	public void setTwoPlayerSaveScore(boolean twoPlayerSaveScore) {
+		this.twoPlayerSaveScore = twoPlayerSaveScore;
+	}
+
+	public boolean isTwoPlayerMirrorRandom() {
+		return twoPlayerMirrorRandom;
+	}
+
+	public void setTwoPlayerMirrorRandom(boolean twoPlayerMirrorRandom) {
+		this.twoPlayerMirrorRandom = twoPlayerMirrorRandom;
+	}
+
+	/** an array with one non-null text for each side */
+	private static String[] validateTwoPlayer(String[] values) {
+		final String[] result = {"", ""};
+		for (int i = 0; i < result.length && values != null && i < values.length; i++) {
+			result[i] = values[i] != null ? values[i] : "";
+		}
+		return result;
+	}
+
     public boolean validate() {
 		displaymode = (displaymode != null) ? displaymode : DisplayMode.WINDOW;
 		resolution = (resolution != null) ? resolution : Resolution.HD;
@@ -872,6 +935,9 @@ public class Config implements Validatable {
 			tableURL = DEFAULT_TABLEURL;
 		}
 		tableURL = Validatable.removeInvalidElements(tableURL);
+
+		twoPlayerProfile = validateTwoPlayer(twoPlayerProfile);
+		twoPlayerController = validateTwoPlayer(twoPlayerController);
 
 		bga = MathUtils.clamp(bga, 0, 2);
 		bgaExpand = MathUtils.clamp(bgaExpand, 0, 2);

@@ -22,6 +22,7 @@ import bms.player.beatoraja.MainController.IRSendStatus;
 import bms.player.beatoraja.input.BMSPlayerInputProcessor;
 import bms.player.beatoraja.ir.*;
 import bms.player.beatoraja.play.GrooveGauge;
+import bms.player.beatoraja.play.TwoPlayerSide;
 import bms.player.beatoraja.skin.SkinType;
 import bms.player.beatoraja.skin.property.EventFactory.EventType;
 import bms.player.beatoraja.song.SongData;
@@ -36,13 +37,22 @@ public class MusicResult extends AbstractResult {
 
 	private ResultKeyProperty property;
 
+	/** the players in 2-player mode, or null */
+	private TwoPlayerSide[] twoplayer = null;
+	/** the result of the 2P side in 2-player mode; the fields of AbstractResult have the one of the 1P side */
+	private ScoreData oldscore2P = new ScoreData();
+	private final TimingDistribution timingDistribution2P = new TimingDistribution(distRange);
+	private int gaugeType2P;
+
 	public MusicResult(MainController main) {
 		super(main);
 	}
 
 	public void create() {
+		twoplayer = resource.getTwoPlayerSides();
 		for(int i = 0;i < REPLAY_SIZE;i++) {
-			saveReplay[i] = main.getPlayDataAccessor().existsReplayData(resource.getBMSModel(),
+			// no replays of two players
+			saveReplay[i] = twoplayer == null && main.getPlayDataAccessor().existsReplayData(resource.getBMSModel(),
 					resource.getPlayerConfig().getLnmode(), i) ? ReplayStatus.EXIST : ReplayStatus.NOT_EXIST ;			
 		}
 
@@ -53,7 +63,7 @@ public class MusicResult extends AbstractResult {
 
 		updateScoreDatabase();
 		// リプレイの自動保存
-		if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && !resource.isFreqOn()) {
+		if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && !resource.isFreqOn() && twoplayer == null) {
 			for (int i = 0; i < REPLAY_SIZE; i++) {
 				if (ReplayAutoSaveConstraint.get(resource.getPlayerConfig().getAutoSaveReplay()[i]).isQualified(oldscore,
 						resource.getScoreData())) {
@@ -68,6 +78,9 @@ public class MusicResult extends AbstractResult {
 		}
 		
 		gaugeType = resource.getGrooveGauge().getType();
+		if (twoplayer != null) {
+			gaugeType2P = twoplayer[1].gauge.getType();
+		}
 
 		loadSkin(SkinType.RESULT);
 	}
@@ -76,11 +89,12 @@ public class MusicResult extends AbstractResult {
 		state = STATE_OFFLINE;
 		final ScoreData newscore = getNewScore();
 
-		ranking = resource.getRankingData() != null && resource.getCourseBMSModels() == null ? resource.getRankingData() : new RankingData();
+		// scores of two players are not sent to an IR
+		ranking = twoplayer == null && resource.getRankingData() != null && resource.getCourseBMSModels() == null ? resource.getRankingData() : new RankingData();
 		rankingOffset = 0;
 		// TODO スコアハッシュがあり、有効期限が切れていないものを送信する？
 		final IRStatus[] ir = main.getIRStatus();
-		if (ir.length > 0 && resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && !resource.isFreqOn()) {
+		if (ir.length > 0 && resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && !resource.isFreqOn() && twoplayer == null) {
 			state = STATE_IR_PROCESSING;
 			
         	for(IRStatus irc : ir) {
@@ -156,7 +170,9 @@ public class MusicResult extends AbstractResult {
 		}
 
 		final ScoreData cscore = resource.getCourseScoreData();
-		play(newscore.getClear() != Failed.id && (cscore == null || cscore.getClear() != Failed.id) ? RESULT_CLEAR : RESULT_FAIL
+		// two players: when one of them cleared the song
+		final boolean clear = newscore.getClear() != Failed.id || (twoplayer != null && twoplayer[1].score.getClear() != Failed.id);
+		play(clear && (cscore == null || cscore.getClear() != Failed.id) ? RESULT_CLEAR : RESULT_FAIL
 				,resource.getConfig().getAudioConfig().isLoopResultSound());
 	}
 
@@ -242,7 +258,7 @@ public class MusicResult extends AbstractResult {
 					} else if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY
 							&& key == ResultKeyProperty.ResultKey.REPLAY_SAME) {
 						// 同じ譜面でリプレイ
-						if(resource.isUpdateScore()) {
+						if(resource.isUpdateScore() || twoplayer != null) {
 							logger.info("同じ譜面でリプレイ");
 						} else {
 							logger.info("アシストモード時は同じ譜面でリプレイできません");
@@ -278,10 +294,10 @@ public class MusicResult extends AbstractResult {
 				boolean ok = false;
 				for (int i = 0; i < property.getAssignLength(); i++) {
 					if (property.getAssign(i) == ResultKeyProperty.ResultKey.CHANGE_GRAPH && inputProcessor.getKeyState(i) && inputProcessor.resetKeyChangedTime(i)) {
-						if(gaugeType >= GrooveGauge.ASSISTEASY && gaugeType <= GrooveGauge.HAZARD) {
-							gaugeType = (gaugeType + 1) % 6;
+						if(twoplayer != null && i >= property.getAssignLength() / 2) {
+							gaugeType2P = nextGaugeType(gaugeType2P);
 						} else {
-							gaugeType = (gaugeType - 5) % 3 + 6;
+							gaugeType = nextGaugeType(gaugeType);
 						}
 					} else if (property.getAssign(i) != null && inputProcessor.getKeyState(i) && inputProcessor.resetKeyChangedTime(i)) {
 						ok = true;
@@ -323,8 +339,12 @@ public class MusicResult extends AbstractResult {
 		}
 	}
 
+	private static int nextGaugeType(int type) {
+		return type >= GrooveGauge.ASSISTEASY && type <= GrooveGauge.HAZARD ? (type + 1) % 6 : (type - 5) % 3 + 6;
+	}
+
 	public void saveReplayData(int index) {
-		if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && resource.getCourseBMSModels() == null
+		if (twoplayer == null && resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && resource.getCourseBMSModels() == null
 				&& resource.getScoreData() != null) {
 			if (saveReplay[index] != ReplayStatus.SAVED && resource.isUpdateScore()) {
 				ReplayData rd = resource.getReplayData();
@@ -334,6 +354,63 @@ public class MusicResult extends AbstractResult {
 				main.saveLastRecording("ON_REPLAY");
 			}
 		}
+	}
+
+	/** Counts the timings of the notes of a chart that was played */
+	private static void updateTimingDistribution(TimingDistribution timingDistribution, BMSModel model) {
+		timingDistribution.init();
+		final int lanes = model.getMode().key;
+		for (TimeLine tl : model.getAllTimeLines()) {
+			for (int i = 0; i < lanes; i++) {
+				Note n = tl.getNote(i);
+				if (n != null && !((model.getLnmode() == 1 || (model.getLnmode() == 0 && model.getLntype() == BMSModel.LNTYPE_LONGNOTE))
+						&& n instanceof LongNote && ((LongNote) n).isEnd())) {
+					int state = n.getState();
+					int time = n.getPlayTime();
+					if (state >= 1) {
+						timingDistribution.add(time);
+					}
+				}
+			}
+		}
+		timingDistribution.statisticValueCalcuate();
+	}
+
+	/**
+	 * Updates the scores of two players, and saves them in their profiles: not those of a guest, of a player who did
+	 * not hit a single note, or when saving is switched off.
+	 */
+	private void updateTwoPlayerScores() {
+		final int lnmode = resource.getPlayerConfig().getLnmode();
+		for (TwoPlayerSide side : twoplayer) {
+			ScoreData old = side.playdata != null ? side.playdata.readScoreData(side.model, lnmode) : null;
+			if (old == null) {
+				old = new ScoreData();
+			}
+			if (side.index == 0) {
+				oldscore = old;
+			} else {
+				oldscore2P = old;
+			}
+
+			final ScoreData rival = twoplayer[1 - side.index].score;
+			getScoreDataProperty(side.index).setTargetScore(old.getExscore(), rival.getExscore(), side.model.getTotalNotes());
+			getScoreDataProperty(side.index).update(side.score);
+			updateTimingDistribution(side.index == 0 ? timingDistribution : timingDistribution2P, side.model);
+
+			if (isFreqTrainerEnabled()) {
+				side.score.setClear(NoPlay.id);
+			}
+			if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY && resource.getConfig().isTwoPlayerSaveScore()
+					&& side.played && side.playdata != null && !(isFreqTrainerEnabled() && isFreqNegative())) {
+				side.playdata.writeScoreData(side.score, side.model, lnmode, side.updateScore);
+			} else {
+				logger.info("2-player mode: the score of the {}P side is not saved", side.index + 1);
+			}
+		}
+		avgduration = twoplayer[0].score.getAvgjudge();
+		avg = twoplayer[0].score.getAvg();
+		stddev = twoplayer[0].score.getStddev();
 	}
 
 	private void updateScoreDatabase() {
@@ -346,6 +423,10 @@ public class MusicResult extends AbstractResult {
 			}
 			return;
 		}
+		if (twoplayer != null) {
+			updateTwoPlayerScores();
+			return;
+		}
 		final ScoreData oldsc = main.getPlayDataAccessor().readScoreData(resource.getBMSModel(),
 				resource.getPlayerConfig().getLnmode());
 		oldscore = oldsc != null ? oldsc : new ScoreData();
@@ -353,28 +434,10 @@ public class MusicResult extends AbstractResult {
 		getScoreDataProperty().setTargetScore(oldscore.getExscore(), resource.getTargetScoreData() != null ? resource.getTargetScoreData().getExscore() : 0, resource.getBMSModel().getTotalNotes());
 		getScoreDataProperty().update(newscore);
 		// duration average
-		int count = 0;
 		avgduration = newscore.getAvgjudge();
 		avg = newscore.getAvg();
 		stddev = newscore.getStddev();
-		timingDistribution.init();
-		BMSModel model = resource.getBMSModel();
-		final int lanes = model.getMode().key;
-		for (TimeLine tl : model.getAllTimeLines()) {
-			for (int i = 0; i < lanes; i++) {
-				Note n = tl.getNote(i);
-				if (n != null && !((model.getLnmode() == 1 || (model.getLnmode() == 0 && model.getLntype() == BMSModel.LNTYPE_LONGNOTE))
-						&& n instanceof LongNote && ((LongNote) n).isEnd())) {
-					int state = n.getState();
-					int time = n.getPlayTime();
-					if (state >= 1) {
-						count++;
-						timingDistribution.add(time);
-					}
-				}
-			}
-		}
-		timingDistribution.statisticValueCalcuate();
+		updateTimingDistribution(timingDistribution, resource.getBMSModel());
 
 		// コースモードの場合はコーススコアに加算・累積する
 		if (resource.getCourseBMSModels() != null) {
@@ -465,8 +528,62 @@ public class MusicResult extends AbstractResult {
 		}
 	}
 
+	/** The player whose result is viewed ({@link #getViewSide()}) in 2-player mode, or null */
+	private TwoPlayerSide getViewedPlayer() {
+		return twoplayer != null ? twoplayer[getViewSide()] : null;
+	}
+
+	private boolean isView2P() {
+		return getViewSide() == 1;
+	}
+
+	@Override
+	public boolean isTwoPlayer() {
+		return twoplayer != null;
+	}
+
+	@Override
+	public int getGaugeType() {
+		return isView2P() ? gaugeType2P : super.getGaugeType();
+	}
+
+	@Override
+	public GrooveGauge getGrooveGauge() {
+		return isView2P() ? twoplayer[1].gauge : super.getGrooveGauge();
+	}
+
+	@Override
+	public FloatArray[] getGaugeLog() {
+		return isView2P() ? twoplayer[1].gaugelog : super.getGaugeLog();
+	}
+
+	@Override
+	public long getAverageDuration() {
+		return isView2P() ? twoplayer[1].score.getAvgjudge() : super.getAverageDuration();
+	}
+
+	@Override
+	public long getAverage() {
+		return isView2P() ? twoplayer[1].score.getAvg() : super.getAverage();
+	}
+
+	@Override
+	public long getStddev() {
+		return isView2P() ? twoplayer[1].score.getStddev() : super.getStddev();
+	}
+
+	@Override
+	public ScoreData getOldScore() {
+		return isView2P() ? oldscore2P : super.getOldScore();
+	}
+
+	@Override
+	public TimingDistribution getTimingDistribution() {
+		return isView2P() ? timingDistribution2P : super.getTimingDistribution();
+	}
+
 	public int getJudgeCount(int judge, boolean fast) {
-		ScoreData score = resource.getScoreData();
+		ScoreData score = getNewScore();
 		if (score != null) {
 			switch (judge) {
 			case 0:
@@ -492,10 +609,12 @@ public class MusicResult extends AbstractResult {
 	}
 
 	public int getTotalNotes() {
-		return resource.getBMSModel().getTotalNotes();
+		final TwoPlayerSide side = getViewedPlayer();
+		return (side != null ? side.model : resource.getBMSModel()).getTotalNotes();
 	}
 
 	public ScoreData getNewScore() {
-		return resource.getScoreData();
+		final TwoPlayerSide side = getViewedPlayer();
+		return side != null ? side.score : resource.getScoreData();
 	}
 }

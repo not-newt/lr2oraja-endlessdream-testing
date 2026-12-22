@@ -172,12 +172,8 @@ public final class MusicSelector extends MainState {
 		preview = new PreviewMusicProcessor(main.getAudioProcessor(), resource.getConfig());
 		preview.setDefault(getSound(SELECT));
 
-		final BMSPlayerInputProcessor input = main.getInputProcessor();
-		PlayModeConfig pc = (config.getMusicselectinput() == 0 ? config.getMode7()
-				: (config.getMusicselectinput() == 1 ? config.getMode9() : config.getMode14()));
-		input.setKeyboardConfig(pc.getKeyboardConfig());
-		input.setControllerConfig(pc.getController());
-		input.setMidiConfig(pc.getMidiConfig());
+		resource.setTwoPlayerSides(null);
+		updateKeyConfig();
 		manager.updateBar();
 
         loadSkin(SkinType.MUSIC_SELECT);
@@ -192,6 +188,22 @@ public final class MusicSelector extends MainState {
 			search = new SearchTextField(this, resource.getConfig().getResolution());
 			setStage(search);
 		}
+	}
+
+	/** Sets the key config of the select screen: in 2-player mode both players use the 7-key config of their profile */
+	public void updateKeyConfig() {
+		PlayModeConfig pc = isTwoPlayer() ? main.getTwoPlayerMode().createInputConfig(Mode.BEAT_7K)
+				: (config.getMusicselectinput() == 0 ? config.getMode7()
+				: (config.getMusicselectinput() == 1 ? config.getMode9() : config.getMode14()));
+		final BMSPlayerInputProcessor input = main.getInputProcessor();
+		input.setKeyboardConfig(pc.getKeyboardConfig());
+		input.setControllerConfig(pc.getController());
+		input.setMidiConfig(pc.getMidiConfig());
+	}
+
+	/** The function of each key on the select screen */
+	public MusicSelectKeyProperty getKeyProperty() {
+		return isTwoPlayer() ? MusicSelectKeyProperty.BEAT_14K : MusicSelectKeyProperty.values[config.getMusicselectinput()];
 	}
 
 	public void prepare() {
@@ -668,16 +680,17 @@ public final class MusicSelector extends MainState {
 		play = mode;
 	}
 
+	/** The hi-speed and lane cover settings for the selected song, of the player that is viewed ({@link #getViewSide()}) */
 	public PlayConfig getSelectedBarPlayConfig() {
 		Bar current = manager.getSelected();
 		PlayConfig pc = null;
 		if (current instanceof SongBar && ((SongBar)current).existsSong()) {
 			SongBar song = (SongBar) current;
-			pc = main.getPlayerConfig().getPlayConfig(song.getSongData().getMode()).getPlayconfig();
+			pc = getPlayerConfig().getPlayConfig(song.getSongData().getMode()).getPlayconfig();
 		} else if(current instanceof GradeBar && ((GradeBar)current).existsAllSongs()) {
 			GradeBar grade = (GradeBar)current;
 			for(SongData song : grade.getSongDatas()) {
-				PlayConfig pc2 = main.getPlayerConfig().getPlayConfig(song.getMode()).getPlayconfig();
+				PlayConfig pc2 = getPlayerConfig().getPlayConfig(song.getMode()).getPlayconfig();
 				if(pc == null) {
 					pc = pc2;
 				}
@@ -687,7 +700,7 @@ public final class MusicSelector extends MainState {
 				}
 			}
 		} else {
-			pc = main.getPlayerConfig().getPlayConfig(config.getMode()).getPlayconfig();
+			pc = getPlayerConfig().getPlayConfig(config.getMode()).getPlayconfig();
 		}
 		return pc;
 	}

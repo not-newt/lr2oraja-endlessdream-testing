@@ -167,9 +167,19 @@ public class EventFactory {
 	     */
 		gauge1p(40, (state, arg1) -> {
 			if(state instanceof MusicSelector) {
-	            PlayerConfig config = state.resource.getPlayerConfig();
+	            PlayerConfig config = state.getPlayerConfig();
 	            config.setGauge((config.getGauge() + (arg1 >= 0 ? 1 : 5)) % 6);
 	            state.play(OPTION_CHANGE);				
+			}
+		}),
+		/**
+		 * the gauge of the 2P side in 2-player mode
+		 */
+		gauge2p(41, (state, arg1) -> {
+			if(state instanceof MusicSelector && state.isTwoPlayer()) {
+				final PlayerConfig config = state.getPlayerConfig(1);
+				config.setGauge((config.getGauge() + (arg1 >= 0 ? 1 : 5)) % 6);
+				state.play(OPTION_CHANGE);
 			}
 		}),
 	    /**
@@ -177,7 +187,7 @@ public class EventFactory {
 	     */
 		option1p(42, (state, arg1) -> {
 			if(state instanceof MusicSelector) {
-	            PlayerConfig config = state.resource.getPlayerConfig();
+	            PlayerConfig config = state.getPlayerConfig();
 	            config.setRandom((config.getRandom() + (arg1 >= 0 ? 1 : 9)) % 10);
 	            state.play(OPTION_CHANGE);				
 			}
@@ -186,7 +196,11 @@ public class EventFactory {
 	     * 2P側譜面オプションの変更
 	     */
 		option2p(43, (state, arg1) -> {
-			if(state instanceof MusicSelector) {
+			if(state instanceof MusicSelector && state.isTwoPlayer()) {
+				final PlayerConfig config = state.getPlayerConfig(1);
+				config.setRandom((config.getRandom() + (arg1 >= 0 ? 1 : 9)) % 10);
+				state.play(OPTION_CHANGE);
+			} else if(state instanceof MusicSelector) {
 	            PlayerConfig config = state.resource.getPlayerConfig();
 	            config.setRandom2((config.getRandom2() + (arg1 >= 0 ? 1 : 9)) % 10);
 	            state.play(OPTION_CHANGE);
@@ -196,10 +210,19 @@ public class EventFactory {
 	     * DP譜面オプションの変更
 	     */
 		optiondp(54, (state, arg1) -> {
-			if(state instanceof MusicSelector) {
+			if(state instanceof MusicSelector && !state.isTwoPlayer()) {
 	            PlayerConfig config = state.resource.getPlayerConfig();
 	            config.setDoubleoption((config.getDoubleoption() + (arg1 >= 0 ? 1 : 3)) % 4);
 	            state.play(OPTION_CHANGE);
+			}
+		}),
+		/**
+		 * 2-player mode on or off (BATTLE of beatoraja)
+		 */
+		battle(56, (state) -> {
+			if(state instanceof MusicSelector) {
+				state.main.getTwoPlayerMode().setEnabled(!state.main.getTwoPlayerMode().isEnabled());
+				state.play(OPTION_CHANGE);
 			}
 		}),
 	    /**
@@ -426,7 +449,7 @@ public class EventFactory {
 		gaugeautoshift(78, (state, arg1) -> {
 			if(state instanceof MusicSelector selector) {
 				final int gaslength = 5;
-	            selector.resource.getPlayerConfig().setGaugeAutoShift((selector.resource.getPlayerConfig().getGaugeAutoShift() + (arg1 >= 0 ?1 : gaslength - 1)) % gaslength);
+	            selector.getPlayerConfig().setGaugeAutoShift((selector.getPlayerConfig().getGaugeAutoShift() + (arg1 >= 0 ?1 : gaslength - 1)) % gaslength);
 	            selector.play(OPTION_CHANGE);
 			}
 		}),

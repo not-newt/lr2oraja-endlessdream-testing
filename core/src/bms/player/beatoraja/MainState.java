@@ -1,10 +1,13 @@
 package bms.player.beatoraja;
 
+import bms.model.BMSModel;
 import bms.player.beatoraja.SkinConfig.Offset;
 import bms.player.beatoraja.modmenu.SkinWidgetManager;
+import bms.player.beatoraja.play.TwoPlayerSide;
 import bms.player.beatoraja.skin.*;
 import bms.player.beatoraja.skin.SkinObject.SkinOffset;
 import bms.player.beatoraja.skin.property.EventFactory.EventType;
+import bms.player.beatoraja.song.SongData;
 
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -35,6 +38,10 @@ public abstract class MainState {
 	public final PlayerResource resource;
 
 	private final ScoreDataProperty score = new ScoreDataProperty();
+	/** see {@link #getViewSide()} */
+	private int viewside = 0;
+	/** the score of the 2P side in 2-player mode */
+	private final ScoreDataProperty score2P = new ScoreDataProperty();
 
 	public MainState(MainController main) {
 		this.main = main;
@@ -103,8 +110,73 @@ public abstract class MainState {
 		e.event.exec(this, arg1, arg2);
 	}
 	
+	/**
+	 * The player whose values are read: 0: 1P side or the only player, 1: 2P side in 2-player mode. A skin object of
+	 * the 2P side ({@link SkinObject#getPlayer()}) sets it while it is prepared and drawn, so that every number, gauge,
+	 * graph and condition works for either player. Only for the render thread.
+	 */
+	public final int getViewSide() {
+		return viewside != 0 && isTwoPlayer() ? viewside : 0;
+	}
+
+	public final void setViewSide(int side) {
+		viewside = side;
+	}
+
+	/** The score of the player that is viewed ({@link #getViewSide()}) */
 	public ScoreDataProperty getScoreDataProperty() {
-		return score;
+		return getScoreDataProperty(getViewSide());
+	}
+
+	/**
+	 * @param side 0: 1P side or the only player, 1: 2P side in 2-player mode
+	 */
+	public ScoreDataProperty getScoreDataProperty(int side) {
+		return side == 1 ? score2P : score;
+	}
+
+	/** Whether two players play: the song that is played or whose result is shown, or else the 2-player mode is on */
+	public boolean isTwoPlayer() {
+		return main.getTwoPlayerMode().isEnabled();
+	}
+
+	/**
+	 * The settings of a player
+	 *
+	 * @param side in 2-player mode 0: 1P side, 1: 2P side; otherwise always the current profile
+	 */
+	public PlayerConfig getPlayerConfig(int side) {
+		return isTwoPlayer() ? main.getTwoPlayerMode().getPlayerConfig(side) : resource.getPlayerConfig();
+	}
+
+	/** The settings of the player that is viewed ({@link #getViewSide()}) */
+	public final PlayerConfig getPlayerConfig() {
+		return getPlayerConfig(getViewSide());
+	}
+
+	/** The players of the song that is played or whose result is shown, or null when there is one player */
+	private TwoPlayerSide[] getSides() {
+		return isTwoPlayer() ? resource.getTwoPlayerSides() : null;
+	}
+
+	/** The chart of the player that is viewed ({@link #getViewSide()}), with the judges; null when it is not loaded */
+	public final BMSModel getChart() {
+		final TwoPlayerSide[] sides = getSides();
+		if (sides != null) {
+			return sides[getViewSide()].model;
+		}
+		final SongData song = resource.getSongdata();
+		return song != null ? song.getBMSModel() : null;
+	}
+
+	/** The name of the player that is viewed, or of the other one */
+	public final String getPlayerName(boolean other) {
+		final TwoPlayerSide[] sides = getSides();
+		if (sides != null) {
+			return sides[other ? 1 - getViewSide() : getViewSide()].name;
+		}
+		final ScoreData target = resource.getTargetScoreData();
+		return !other ? resource.getPlayerConfig().getName() : target != null ? target.getPlayer() : "";
 	}
 
 	public Skin getSkin() {

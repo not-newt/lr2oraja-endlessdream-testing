@@ -38,6 +38,10 @@ public class SkinHidden extends SkinObject {
 	 * 消失ラインのy座標とリフトを連動させるかどうか
 	 */
 	private boolean isDisapearLineLinkLift = true;
+	/**
+	 * the offset with the lift: of the 1P side, or of the 2P side in 2-player mode
+	 */
+	private int liftOffset = OFFSET_LIFT;
 
 	private float previousY = Float.MIN_VALUE;
 	private float previousLift = Float.MIN_VALUE;
@@ -78,9 +82,9 @@ public class SkinHidden extends SkinObject {
 			disapearLineAddedLift = disapearLine;
 		}
 		super.prepare(time, state);
-		if(isDisapearLineLinkLift && disapearLine >= 0 && previousLift != state.getOffsetValue(OFFSET_LIFT).y) {
-			disapearLineAddedLift = disapearLine + state.getOffsetValue(OFFSET_LIFT).y;
-			previousLift = state.getOffsetValue(OFFSET_LIFT).y;
+		if(isDisapearLineLinkLift && disapearLine >= 0 && previousLift != state.getOffsetValue(liftOffset).y) {
+			disapearLineAddedLift = disapearLine + state.getOffsetValue(liftOffset).y;
+			previousLift = state.getOffsetValue(liftOffset).y;
 		}
 		
 		imageindex = getImageIndex(originalImages.length, time, state);
@@ -143,6 +147,10 @@ public class SkinHidden extends SkinObject {
 			return 0;
 		}
 		return (int) ((time * length / cycle) % length);
+	}
+
+	public void setLiftOffset(int liftOffset) {
+		this.liftOffset = liftOffset;
 	}
 
 	public float getDisapearLine() {

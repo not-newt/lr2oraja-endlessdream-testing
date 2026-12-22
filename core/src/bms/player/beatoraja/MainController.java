@@ -116,6 +116,8 @@ public class MainController {
 	 */
 	private PlayDataAccessor playdata;
 
+	private final TwoPlayerMode twoplayer = new TwoPlayerMode(this);
+
 	private SystemSoundManager sound;
 
 	private Thread screenshot;
@@ -276,6 +278,11 @@ public class MainController {
 		return infodb;
 	}
 
+	/** The 2-player mode: whether it is on, and who plays on which side */
+	public TwoPlayerMode getTwoPlayerMode() {
+		return twoplayer;
+	}
+
 	public PlayDataAccessor getPlayDataAccessor() {
 		return playdata;
 	}
@@ -364,6 +371,7 @@ public class MainController {
 		player = pc;
 
 		playdata = new PlayDataAccessor(config);
+		twoplayer.profileChanged();
 
 		initializeIRConfig();
 		// Dispose MusicSelector to unallocate loaded skin
@@ -450,6 +458,7 @@ public class MainController {
     	initializeStates();
 		updateStateReferences();
 		MiscSettingMenu.setMain(this);
+		TwoPlayerMenu.setMain(this);
 		if (bmsfile != null) {
 			if(resource.setBMSFile(bmsfile, auto)) {
 				changeState(MainStateType.PLAY);
@@ -898,6 +907,7 @@ public class MainController {
 	public void saveConfig(){
 		Config.write(config);
 		PlayerConfig.write(config.getPlayerpath(), player);
+		twoplayer.save();
 		logger.info("設定情報を保存");
 	}
 

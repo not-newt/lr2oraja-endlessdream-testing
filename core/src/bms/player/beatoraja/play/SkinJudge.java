@@ -86,7 +86,7 @@ public final class SkinJudge extends SkinObject {
         }
 		super.prepare(time, state);
 		
-        final Gauge gauge = ((BMSPlayer)state).getGauge().getGauge();
+        final Gauge gauge = ((BMSPlayer)state).getGauge(player).getGauge();
         
         if(judgenow == 0 && gauge.isMax()) {
         	nowJudge = judge[6] != null ? judge[6] : judge[0];

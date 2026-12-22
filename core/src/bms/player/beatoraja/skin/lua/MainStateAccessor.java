@@ -35,6 +35,24 @@ public class MainStateAccessor {
 		table.set("event_exec", this.new event_exec());
 		table.set("event_index", this.new event_index());
 
+		// 2-player mode
+		/* whether two players play the song, or this is their result */
+		table.set("two_players", new ZeroArgFunction() {
+			@Override
+			public LuaValue call() {
+				return LuaBoolean.valueOf(state.isTwoPlayer());
+			}
+		});
+		/* While the skin is loaded: the player whose values the functions return from now on (0: 1P side, 1: 2P side).
+		 * Functions of a destination are always called for the player of the destination. */
+		table.set("view_player", new OneArgFunction() {
+			@Override
+			public LuaValue call(LuaValue player) {
+				state.setViewSide(player.toint());
+				return LuaBoolean.TRUE;
+			}
+		});
+
 		// 具体的な数値の取得・設定など
 		table.set("rate", new ZeroArgFunction() {
 			@Override

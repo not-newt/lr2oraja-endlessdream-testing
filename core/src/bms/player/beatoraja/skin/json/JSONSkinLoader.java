@@ -171,6 +171,10 @@ public class JSONSkinLoader extends SkinLoader {
 					case PLAY_14KEYS:
 					case PLAY_24KEYS:
 					case PLAY_24KEYS_DOUBLE:
+					case PLAY_5KEYS_BATTLE:
+					case PLAY_7KEYS_BATTLE:
+					case PLAY_9KEYS_BATTLE:
+					case PLAY_24KEYS_BATTLE:
 						offsetLengthAddition = 4;
 					default:
 				}
@@ -194,6 +198,10 @@ public class JSONSkinLoader extends SkinLoader {
 					case PLAY_14KEYS:
 					case PLAY_24KEYS:
 					case PLAY_24KEYS_DOUBLE:
+					case PLAY_5KEYS_BATTLE:
+					case PLAY_7KEYS_BATTLE:
+					case PLAY_9KEYS_BATTLE:
+					case PLAY_24KEYS_BATTLE:
 						offsets[sk.offset.length + 0] = new SkinHeader.CustomOffset("All offset(%)", SkinProperty.OFFSET_ALL, true, true, true, true, false, false);
 						offsets[sk.offset.length + 1] = new SkinHeader.CustomOffset("Notes offset", SkinProperty.OFFSET_NOTES_1P, false, false, false, true, false, false);
 						offsets[sk.offset.length + 2] = new SkinHeader.CustomOffset("Judge offset", SkinProperty.OFFSET_JUDGE_1P, true, true, true, true, false, true);
@@ -301,6 +309,10 @@ public class JSONSkinLoader extends SkinLoader {
 			case PLAY_14KEYS:
 			case PLAY_24KEYS:
 			case PLAY_24KEYS_DOUBLE:
+			case PLAY_5KEYS_BATTLE:
+			case PLAY_7KEYS_BATTLE:
+			case PLAY_9KEYS_BATTLE:
+			case PLAY_24KEYS_BATTLE:
 				objectLoader = new JsonPlaySkinObjectLoader(this);
 				break;
 			case DECIDE:
@@ -424,6 +436,7 @@ public class JSONSkinLoader extends SkinLoader {
 	}
 
 	private void setDestination(Skin skin, SkinObject obj, JsonSkin.Destination dst) {
+		obj.setPlayer(dst.player);
 		JsonSkin.Animation prev = null;
 		for (JsonSkin.Animation a : dst.dst) {
 			if (prev == null) {

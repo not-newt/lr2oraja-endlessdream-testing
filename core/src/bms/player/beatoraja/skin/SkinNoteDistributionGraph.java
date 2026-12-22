@@ -125,7 +125,7 @@ public final class SkinNoteDistributionGraph extends SkinObject {
 	public void draw(SkinObjectRenderer sprite) {	
 		
 		final SongData song = state.resource.getSongdata();
-		final BMSModel model = song != null ? song.getBMSModel() : null;
+		final BMSModel model = state.getChart();
 		
 		// TODO スキン定義側で分岐できないか？
 		if(chips == null) {

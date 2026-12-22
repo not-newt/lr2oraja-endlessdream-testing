@@ -90,11 +90,11 @@ public class SkinHitErrorVisualizer extends SkinObject {
 		final PlayerResource resource = state.resource;
 		if(resource.getBMSModel() != model) {
 			model = resource.getBMSModel();
-			judgeArea = getJudgeArea(resource);			
+			judgeArea = getJudgeArea(state);			
 		}
 		
-		index = ((BMSPlayer)state).getJudgeManager().getRecentJudgesIndex();
-		recent = ((BMSPlayer)state).getJudgeManager().getRecentJudges();
+		index = ((BMSPlayer)state).getJudgeManager().getRecentJudgesIndex(state.getViewSide());
+		recent = ((BMSPlayer)state).getJudgeManager().getRecentJudges(state.getViewSide());
 	}
 
 	private void updateEMA (long value) {
@@ -185,12 +185,13 @@ public class SkinHitErrorVisualizer extends SkinObject {
 		draw(sprite, shapetex);
 	}
 
-	static int[][] getJudgeArea(PlayerResource resource) {
+	static int[][] getJudgeArea(MainState state) {
+		final PlayerResource resource = state.resource;
 		BMSModel model = resource.getBMSModel();
 		JudgeProperty rule = BMSPlayerRule.getBMSPlayerRule(resource.getOriginalMode()).judge;
 
 		final int judgerank = model.getJudgerank();
-		final PlayerConfig config = resource.getPlayerConfig();
+		final PlayerConfig config = state.getPlayerConfig();
 		final int[] judgeWindowRate = config.isCustomJudge()
 				? new int[]{config.getKeyJudgeWindowRatePerfectGreat(), config.getKeyJudgeWindowRateGreat(), config.getKeyJudgeWindowRateGood()}
 				: new int[]{100, 100, 100};

@@ -87,6 +87,37 @@ public enum SkinType {
 		return battle;
 	}
 	
+	/**
+	 * The mode of the lanes on the screen: a battle skin has the lanes of both players, like a DP skin.
+	 */
+	public Mode getLaneMode() {
+		if(!battle) {
+			return mode;
+		}
+		return switch(mode) {
+			case BEAT_5K -> Mode.BEAT_10K;
+			case BEAT_7K -> Mode.BEAT_14K;
+			case KEYBOARD_24K -> Mode.KEYBOARD_24K_DOUBLE;
+			default -> mode;
+		};
+	}
+
+	/**
+	 * The type of the play skins for a mode
+	 *
+	 * @param mode the mode of one player's chart
+	 * @param battle true for the skins with two players
+	 * @return the skin type, or null when there is none
+	 */
+	public static SkinType getPlaySkinType(Mode mode, boolean battle) {
+		for(SkinType type : values()) {
+			if(type.play && type.mode == mode && type.battle == battle) {
+				return type;
+			}
+		}
+		return null;
+	}
+
 	public static SkinType getSkinTypeById(int id) {
 		for(SkinType type : values()) {
 			if(type.id == id) {

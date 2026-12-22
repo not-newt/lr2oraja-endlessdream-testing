@@ -21,7 +21,8 @@ public class SkinNote extends SkinObject {
 
 	private SkinLane[] lanes;
 	
-	private LaneRenderer renderer;
+	/** one for each player (see BMSPlayer.getLanerenders()) */
+	private LaneRenderer[] renderers;
 	/** the frame's clock in microseconds, for placing the notes (see LaneRenderer.drawLaneMicro) */
 	long microtime;
 
@@ -44,13 +45,13 @@ public class SkinNote extends SkinObject {
 
 	@Override
 	public void prepare(long time, MainState state) {
-		if(renderer == null) {
+		if(renderers == null) {
 			final BMSPlayer player = (BMSPlayer) state;
-			if (player.getLanerender() == null) {
+			if (player.getLanerenders().length == 0) {
 				draw = false;
 				return;
 			}
-			renderer = player.getLanerender();
+			renderers = player.getLanerenders();
 		}
 		readClock(state.timer);
 		super.prepare(time, state);
@@ -65,7 +66,9 @@ public class SkinNote extends SkinObject {
 	}
 
 	public void draw(SkinObjectRenderer sprite) {
-		renderer.drawLaneMicro(sprite, microtime, lanes, this.getOffsets());
+		for (LaneRenderer renderer : renderers) {
+			renderer.drawLaneMicro(sprite, microtime, lanes, this.getOffsets());
+		}
 	}
 	
 	@Override

@@ -32,22 +32,9 @@ public class JudgeManager {
     private int lntype;
 
     /**
-     * 現在の判定カウント内訳
+     * What is counted for each player. There is only one, also for DP, except in 2-player mode.
      */
-    private ScoreData score = new ScoreData();
-
-    /**
-     * 現在のコンボ数
-     */
-    private int combo;
-    /**
-     * コース時の現在のコンボ数
-     */
-    private int coursecombo;
-    /**
-     * コース時の最大コンボ数
-     */
-    private int coursemaxcombo;
+    private Side[] sides = { new Side(new PlayerConfig()) };
     /**
      * 判定連動レーザーの色
      */
@@ -57,10 +44,6 @@ public class JudgeManager {
      */
     private int[] judgenow;
     private int[] judgecombo;
-    /**
-     * ゴースト記録用の判定ログ
-     */
-    private int[] ghost;
     /**
      * 判定差時間(ms , +は早押しで-は遅押し)
      */
@@ -77,22 +60,7 @@ public class JudgeManager {
      * HCNの増減間隔(ms)
      */
     private static final int hcnmduration = 200000;
-    /**
-     * ノーツ判定テーブル
-     */
-    private long[][] nmjudge;
-    private long mjudgestart;
-    private long mjudgeend;
-    /**
-     * CN終端判定テーブル
-     */
-    private long[][] cnendmjudge;
     private long nreleasemargin;
-    /**
-     * スクラッチ判定テーブル
-     */
-    private long[][] smjudge;
-    private long[][] scnendmjudge;
     private long sreleasemargin;
     /**
      * PMS用判定システム(空POORでコンボカット、1ノーツにつき1空POORまで)の有効/無効
@@ -114,20 +82,6 @@ public class JudgeManager {
      */
     private final int auto_minduration = 80;
 
-    private JudgeAlgorithm algorithm;
-
-    /**
-     * 直近100ノーツの判定差時間
-     */
-    private long[] recentJudges = new long[100];
-    private long[] microrecentJudges = new long[100];
-    /**
-     * 判定差時間のヘッド
-     */
-    private int recentJudgesIndex = 0;
-
-    private int pressesSinceLastAutoadjust = 0;
-
     private MultiBadCollector multiBadCollector = new MultiBadCollector();
 
     public JudgeManager(BMSPlayer main) {
@@ -143,21 +97,31 @@ public class JudgeManager {
         judgecombo = new int[judgeregion];
         judgefast = new long[judgeregion];
         mjudgefast = new long[judgeregion];
-        score = new ScoreData(orgmode);
-        score.setNotes(model.getTotalNotes());
-        score.setSha256(model.getSHA256());
-        ghost = new int[model.getTotalNotes()];
-        for (int i=0; i<ghost.length; i++) {
-            ghost[i] = 4;
+        final TwoPlayerSide[] players = main.getTwoPlayerSides();
+        sides = new Side[players != null ? players.length : 1];
+        for (int i = 0; i < sides.length; i++) {
+            sides[i] = new Side(players != null ? players[i].config : resource.getPlayerConfig());
         }
 
         this.lntype = model.getLntype();
         Lane[] lanes = model.getLanes();
 
-        algorithm = JudgeAlgorithm.valueOf(resource.getPlayerConfig().getPlayConfig(orgmode).getPlayconfig().getJudgetype());
         JudgeProperty rule = BMSPlayerRule.getBMSPlayerRule(orgmode).judge;
-        score.setJudgeAlgorithm(algorithm);
-        score.setRule(BMSPlayerRule.getBMSPlayerRule(orgmode));
+        for (int i = 0; i < sides.length; i++) {
+            final Side side = sides[i];
+            final int notes = (players != null ? players[i].model : model).getTotalNotes();
+            side.algorithm = JudgeAlgorithm.valueOf(side.config.getPlayConfig(orgmode).getPlayconfig().getJudgetype());
+            side.score = new ScoreData(orgmode);
+            side.score.setNotes(notes);
+            side.score.setSha256(model.getSHA256());
+            side.score.setJudgeAlgorithm(side.algorithm);
+            side.score.setRule(BMSPlayerRule.getBMSPlayerRule(orgmode));
+            if (players != null) {
+                side.score.setPlayer(players[i].name);
+            }
+            side.ghost = new int[notes];
+            Arrays.fill(side.ghost, 4);
+        }
         
         combocond = rule.combo;
         miss = rule.miss;
@@ -169,45 +133,17 @@ public class JudgeManager {
         judge = new int[model.getMode().player][model.getMode().key / model.getMode().player + 1];
         auto_presstime = new long[keyassign.length];
 
-        states = IntStream.range(0, lanes.length).mapToObj(i -> new LaneState(i, main.getLaneProperty(), lanes[i])).toArray(LaneState[]::new);
+        states = IntStream.range(0, lanes.length).mapToObj(i -> new LaneState(i, main.getLaneProperty(), lanes[i], sides)).toArray(LaneState[]::new);
         
         for (int key = 0; key < keyassign.length; key++) {
             auto_presstime[key] = Long.MIN_VALUE;
         }
 
-        final int judgerank = model.getJudgerank();
-        final PlayerConfig config = resource.getPlayerConfig();
-        final int[] keyJudgeWindowRate = config.isCustomJudge()
-                ? new int[]{config.getKeyJudgeWindowRatePerfectGreat(), config.getKeyJudgeWindowRateGreat(), config.getKeyJudgeWindowRateGood()}
-                : new int[]{100, 100, 100};
-        final int[] scratchJudgeWindowRate = config.isCustomJudge()
-                ? new int[]{config.getScratchJudgeWindowRatePerfectGreat(), config.getScratchJudgeWindowRateGreat(), config.getScratchJudgeWindowRateGood()}
-                : new int[]{100, 100, 100};
-        for (CourseData.CourseDataConstraint mode : resource.getConstraint()) {
-            if (mode == CourseData.CourseDataConstraint.NO_GREAT) {
-                keyJudgeWindowRate[1] = keyJudgeWindowRate[2] = 0;
-                scratchJudgeWindowRate[1] = scratchJudgeWindowRate[2] = 0;
-            } else if (mode == CourseData.CourseDataConstraint.NO_GOOD) {
-                keyJudgeWindowRate[2] = 0;
-                scratchJudgeWindowRate[2] = 0;
-            }
+        for (Side side : sides) {
+            side.setJudge(rule, model.getJudgerank(), resource.getConstraint());
         }
-        
-        nmjudge = rule.getJudge(NoteType.NOTE, judgerank, keyJudgeWindowRate);
-        cnendmjudge = rule.getJudge(NoteType.LONGNOTE_END, judgerank, keyJudgeWindowRate);
         nreleasemargin = rule.longnoteMargin;
-        smjudge = rule.getJudge(NoteType.SCRATCH, judgerank, scratchJudgeWindowRate);
-        scnendmjudge = rule.getJudge(NoteType.LONGSCRATCH_END, judgerank, scratchJudgeWindowRate);
         sreleasemargin = rule.longscratchMargin;
-        mjudgestart = mjudgeend = 0;
-        for (long[] l : nmjudge) {
-            mjudgestart = Math.min(mjudgestart, l[0]);
-            mjudgeend = Math.max(mjudgeend, l[1]);
-        }
-        for (long[] l : smjudge) {
-            mjudgestart = Math.min(mjudgestart, l[0]);
-            mjudgeend = Math.max(mjudgeend, l[1]);
-        }
 
         this.autoplay = resource.getPlayMode().mode == BMSPlayerMode.Mode.AUTOPLAY;
 
@@ -217,11 +153,9 @@ public class JudgeManager {
             setCourseMaxcombo(resource.getMaxcombo());
         }
 
-        Arrays.fill(recentJudges, Long.MIN_VALUE);
-        this.recentJudgesIndex = 0;
         multiBadCollector = new MultiBadCollector();
     }
-    
+
     private float getKeyVolume() {
         float adjusted = main.getAdjustedVolume();
         if (adjusted < 0) {
@@ -238,7 +172,7 @@ public class JudgeManager {
         final long now = timer.getNowTime();
         // 通過系の判定
         for (LaneState state : states) {
-            state.lanemodel.mark((int) ((prevmtime + mjudgestart - 100000) / 1000));
+            state.lanemodel.mark((int) ((prevmtime + state.side.mjudgestart - 100000) / 1000));
             boolean next_inclease = false;
             boolean pressed = false;
             for (int key : state.laneassign) {
@@ -266,7 +200,7 @@ public class JudgeManager {
                 } else if (note instanceof MineNote && pressed) {
                     final MineNote mnote = (MineNote) note;
                     // 地雷ノート判定
-                    main.getGauge().addValue((float) -mnote.getDamage());
+                    main.getGauge(state.sideindex).addValue((float) -mnote.getDamage());
 //                  System.out.println("Mine Damage : " + (float) mnote.getDamage());
                     keysound.play(note, getKeyVolume(), 0);
                 }
@@ -337,7 +271,7 @@ public class JudgeManager {
             if (state.inclease) {
                 state.mpassingcount += (mtime - prevmtime);
                 if (state.mpassingcount > hcnmduration) {
-                    main.getGauge().update(1, 0.5f);
+                    main.getGauge(state.sideindex).update(1, 0.5f);
 //                   System.out.println("HCN : Gauge increase");
                     state.mpassingcount -= hcnmduration;
                 }
@@ -349,7 +283,7 @@ public class JudgeManager {
             } else {
                 state.mpassingcount -= (mtime - prevmtime);
                 if (state.mpassingcount < -hcnmduration) {
-                    main.getGauge().update(3, 0.5f);
+                    main.getGauge(state.sideindex).update(3, 0.5f);
 //                   System.out.println("HCN : Gauge decrease");
                     state.mpassingcount += hcnmduration;
                 }
@@ -382,7 +316,7 @@ public class JudgeManager {
                             || state.processing.getType() == LongNote.TYPE_HELLCHARGENOTE)) {
                         if(sc >= 0 && key != sckey[sc]) {
                             // BSS終端処理
-                            final long[][] mjudge = scnendmjudge;
+                            final long[][] mjudge = state.side.scnendmjudge;
                             final long dmtime = state.processing.getMicroTime() - pmtime;
                             int j = 0;
                             for (; j < mjudge.length && !(dmtime >= mjudge[j][0] && dmtime <= mjudge[j][1]); j++)
@@ -404,7 +338,7 @@ public class JudgeManager {
                         state.releasetime = Long.MIN_VALUE;
                     }
                 } else {
-                    final long[][] mjudge = sc >= 0 ? smjudge : nmjudge;
+                    final long[][] mjudge = sc >= 0 ? state.side.smjudge : state.side.nmjudge;
                     // 対象ノーツの抽出
                     state.lanemodel.reset();
                     Note tnote = null;
@@ -413,10 +347,10 @@ public class JudgeManager {
                     multiBadCollector.setJudge(mjudge);
                     for (Note judgenote = state.lanemodel.getNote(); judgenote != null; judgenote = state.lanemodel.getNote()) {
                         final long dmtime = judgenote.getMicroTime() - pmtime;
-                        if (dmtime >= mjudgeend) {
+                        if (dmtime >= state.side.mjudgeend) {
                             break;
                         }
-                        if (dmtime < mjudgestart) {
+                        if (dmtime < state.side.mjudgestart) {
                             continue;
                         }
                         if (judgenote instanceof MineNote || (judgenote instanceof LongNote
@@ -426,7 +360,7 @@ public class JudgeManager {
                         if (judgenote.getState() == 0) {
                             multiBadCollector.add(judgenote, dmtime);
                         }
-                        if (tnote == null || tnote.getState() != 0 || algorithm.compare(tnote, judgenote, pmtime, mjudge)) {
+                        if (tnote == null || tnote.getState() != 0 || state.side.algorithm.compare(tnote, judgenote, pmtime, mjudge)) {
                             if (!(miss == MissCondition.ONE && (judgenote.getState() != 0
                                     || (judgenote.getState() == 0 && judgenote.getPlayTime() != 0
                                             && (dmtime > mjudge[2][1] || dmtime < mjudge[2][0]))))) {
@@ -535,7 +469,7 @@ public class JudgeManager {
             } else {
                 // キーが離されたときの処理
                 if (state.processing != null) {
-                    final long[][] mjudge = sc >= 0 ? scnendmjudge : cnendmjudge;
+                    final long[][] mjudge = sc >= 0 ? state.side.scnendmjudge : state.side.cnendmjudge;
                     long dmtime = state.processing.getMicroTime() - pmtime;
                     int judge = 0;
                     for (; judge < mjudge.length && !(dmtime >= mjudge[judge][0] && dmtime <= mjudge[judge][1]); judge++)
@@ -602,7 +536,7 @@ public class JudgeManager {
         }
 
         for (LaneState state : states) {
-            final long[][] mjudge = state.sckey >= 0 ? smjudge : nmjudge;
+            final long[][] mjudge = state.sckey >= 0 ? state.side.smjudge : state.side.nmjudge;
             final long releasemargin = state.sckey >= 0 ? sreleasemargin : nreleasemargin;
 
             // LN終端判定
@@ -694,9 +628,11 @@ public class JudgeManager {
     }
 
     private void updateMicro(LaneState state, Note n, long mtime, int judge, long mfast, boolean judgeVanish, boolean multiBad) {
+        final Side side = state.side;
+        final ScoreData score = side.score;
         if (judgeVanish) {
-            if (score.getPassnotes() < ghost.length) {
-                ghost[score.getPassnotes()] = judge;
+            if (score.getPassnotes() < side.ghost.length) {
+                side.ghost[score.getPassnotes()] = judge;
             }
             n.setState(judge + 1);
             score.setPassnotes(score.getPassnotes() + 1);
@@ -708,20 +644,20 @@ public class JudgeManager {
         score.addJudgeCount(judge, mfast >= 0, 1);
 
         if (judge < 4) {
-            recentJudgesIndex = (recentJudgesIndex + 1) % recentJudges.length;
-            recentJudges[recentJudgesIndex] = mfast / 1000;
-            microrecentJudges[recentJudgesIndex] = mfast;
+            side.recentJudgesIndex = (side.recentJudgesIndex + 1) % side.recentJudges.length;
+            side.recentJudges[side.recentJudgesIndex] = mfast / 1000;
+            side.microrecentJudges[side.recentJudgesIndex] = mfast;
         }
 
         if (combocond[judge] && judge < 5) {
-            combo++;
-            score.setCombo(Math.max(score.getCombo(), combo));
-            coursecombo++;
-            coursemaxcombo = coursemaxcombo > coursecombo ? coursemaxcombo : coursecombo;
+            side.combo++;
+            score.setCombo(Math.max(score.getCombo(), side.combo));
+            side.coursecombo++;
+            side.coursemaxcombo = Math.max(side.coursemaxcombo, side.coursecombo);
         }
         if (!combocond[judge]) {
-            combo = 0;
-            coursecombo = 0;
+            side.combo = 0;
+            side.coursecombo = 0;
         }
 
         if (judge != 4)
@@ -742,42 +678,58 @@ public class JudgeManager {
             }
             main.timer.setTimerOn(COMBO_TIMER[judgeindex]);
             judgenow[judgeindex] = judge + 1;
-            judgecombo[judgeindex] = main.getJudgeManager().getCourseCombo();
+            judgecombo[judgeindex] = side.coursecombo;
             judgefast[judgeindex] = mfast / 1000;
             mjudgefast[judgeindex] = mfast;
         }
-        main.update(judge, mtime / 1000);
+        main.update(state.sideindex, judge, mtime / 1000);
         if (!multiBad) {
             keysound.play(judge, mfast >= 0);
         }
 
-        final PlayerConfig player = main.main.getPlayerConfig();
+        final PlayerConfig player = side.config;
         if(player.isNotesDisplayTimingAutoAdjust()) {
             final BMSPlayerMode autoplay = main.resource.getPlayMode();
             if(autoplay.mode == BMSPlayerMode.Mode.PLAY || autoplay.mode == BMSPlayerMode.Mode.PRACTICE) {
                 if (judge <= 3) {
-                    pressesSinceLastAutoadjust++;
-                    if (pressesSinceLastAutoadjust > 9) {
+                    side.pressesSinceLastAutoadjust++;
+                    if (side.pressesSinceLastAutoadjust > 9) {
                         if (mfast <= -500 || mfast >= 500) {
                             player.setJudgetiming(player.getJudgetiming() + (int) (mfast < 0 ? 1 : -1));
                         }
-                        pressesSinceLastAutoadjust = 0;
+                        side.pressesSinceLastAutoadjust = 0;
                     }
                 }
             }           
         }
     }
 
-    public long[] getRecentJudges() {
-        return recentJudges;
+    /**
+     * @param side in 2-player mode 0: 1P side, 1: 2P side; otherwise always the only player
+     */
+    private Side side(int side) {
+        final Side[] sides = this.sides;
+        return sides[side >= 0 && side < sides.length ? side : 0];
     }
-    
+
+    public long[] getRecentJudges() {
+        return getRecentJudges(0);
+    }
+
+    public long[] getRecentJudges(int side) {
+        return side(side).recentJudges;
+    }
+
     public long[] getMicroRecentJudges() {
-        return microrecentJudges;
-    }   
+        return side(0).microrecentJudges;
+    }
 
     public int getRecentJudgesIndex() {
-        return recentJudgesIndex;
+        return getRecentJudgesIndex(0);
+    }
+
+    public int getRecentJudgesIndex(int side) {
+        return side(side).recentJudgesIndex;
     }
 
     public long getRecentJudgeTiming(int player) {
@@ -810,7 +762,11 @@ public class JudgeManager {
      * @return 現在のコンボ数
      */
     public int getCombo() {
-        return combo;
+        return getCombo(0);
+    }
+
+    public int getCombo(int side) {
+        return side(side).combo;
     }
 
     /**
@@ -819,27 +775,31 @@ public class JudgeManager {
      * @return 現在のコンボ数
      */
     public int getCourseCombo() {
-        return coursecombo;
+        return side(0).coursecombo;
     }
 
     public void setCourseCombo(int combo) {
-        this.coursecombo = combo;
+        side(0).coursecombo = combo;
     }
 
     public int getCourseMaxcombo() {
-        return coursemaxcombo;
+        return side(0).coursemaxcombo;
     }
 
     public void setCourseMaxcombo(int combo) {
-        this.coursemaxcombo = combo;
+        side(0).coursemaxcombo = combo;
     }
 
     public long[][] getJudgeTimeRegion(int lane) {
-        return states[lane].sckey >= 0 ? smjudge : nmjudge;
+        return states[lane].sckey >= 0 ? states[lane].side.smjudge : states[lane].side.nmjudge;
     }
 
     public ScoreData getScoreData() {
-        return score;
+        return getScoreData(0);
+    }
+
+    public ScoreData getScoreData(int side) {
+        return side(side).score;
     }
 
     /**
@@ -850,7 +810,7 @@ public class JudgeManager {
      * @return 判定のカウント数
      */
     public int getJudgeCount(int judge) {
-        return score.getJudgeCount(judge);
+        return getJudgeCount(0, judge);
     }
 
     /**
@@ -863,7 +823,15 @@ public class JudgeManager {
      * @return 判定のカウント数
      */
     public int getJudgeCount(int judge, boolean fast) {
-        return score.getJudgeCount(judge, fast);
+        return getJudgeCount(0, judge, fast);
+    }
+
+    public int getJudgeCount(int side, int judge) {
+        return side(side).score.getJudgeCount(judge);
+    }
+
+    public int getJudgeCount(int side, int judge, boolean fast) {
+        return side(side).score.getJudgeCount(judge, fast);
     }
 
     public int getJudge(int timerId) {
@@ -883,23 +851,130 @@ public class JudgeManager {
     }
 
     public long[][] getJudgeTable(boolean sc) {
-        return sc ? smjudge : nmjudge;
+        return getJudgeTable(0, sc);
+    }
+
+    public long[][] getJudgeTable(int side, boolean sc) {
+        return sc ? side(side).smjudge : side(side).nmjudge;
     }
 
     public int getPastNotes() {
-        return score.getPassnotes();
+        return getPastNotes(0);
     }
 
-    public int[] getGhost() {
-        return ghost;
+    public int getPastNotes(int side) {
+        return side(side).score.getPassnotes();
     }
-    
+
+    public int[] getGhost(int side) {
+        return side(side).ghost;
+    }
+
+    /**
+     * What is counted for one player
+     */
+    private static final class Side {
+
+        final PlayerConfig config;
+        /**
+         * 現在の判定カウント内訳
+         */
+        ScoreData score = new ScoreData();
+        /**
+         * 現在のコンボ数
+         */
+        int combo;
+        /**
+         * コース時の現在のコンボ数
+         */
+        int coursecombo;
+        /**
+         * コース時の最大コンボ数
+         */
+        int coursemaxcombo;
+        /**
+         * ゴースト記録用の判定ログ
+         */
+        int[] ghost;
+
+        JudgeAlgorithm algorithm;
+        /**
+         * ノーツ判定テーブル
+         */
+        long[][] nmjudge;
+        long mjudgestart;
+        long mjudgeend;
+        /**
+         * CN終端判定テーブル
+         */
+        long[][] cnendmjudge;
+        /**
+         * スクラッチ判定テーブル
+         */
+        long[][] smjudge;
+        long[][] scnendmjudge;
+
+        /**
+         * 直近100ノーツの判定差時間
+         */
+        final long[] recentJudges = new long[100];
+        final long[] microrecentJudges = new long[100];
+        /**
+         * 判定差時間のヘッド
+         */
+        int recentJudgesIndex = 0;
+
+        int pressesSinceLastAutoadjust = 0;
+
+        Side(PlayerConfig config) {
+            this.config = config;
+            Arrays.fill(recentJudges, Long.MIN_VALUE);
+        }
+
+        void setJudge(JudgeProperty rule, int judgerank, CourseData.CourseDataConstraint[] constraint) {
+            final int[] keyJudgeWindowRate = config.isCustomJudge()
+                    ? new int[]{config.getKeyJudgeWindowRatePerfectGreat(), config.getKeyJudgeWindowRateGreat(), config.getKeyJudgeWindowRateGood()}
+                    : new int[]{100, 100, 100};
+            final int[] scratchJudgeWindowRate = config.isCustomJudge()
+                    ? new int[]{config.getScratchJudgeWindowRatePerfectGreat(), config.getScratchJudgeWindowRateGreat(), config.getScratchJudgeWindowRateGood()}
+                    : new int[]{100, 100, 100};
+            for (CourseData.CourseDataConstraint mode : constraint) {
+                if (mode == CourseData.CourseDataConstraint.NO_GREAT) {
+                    keyJudgeWindowRate[1] = keyJudgeWindowRate[2] = 0;
+                    scratchJudgeWindowRate[1] = scratchJudgeWindowRate[2] = 0;
+                } else if (mode == CourseData.CourseDataConstraint.NO_GOOD) {
+                    keyJudgeWindowRate[2] = 0;
+                    scratchJudgeWindowRate[2] = 0;
+                }
+            }
+
+            nmjudge = rule.getJudge(NoteType.NOTE, judgerank, keyJudgeWindowRate);
+            cnendmjudge = rule.getJudge(NoteType.LONGNOTE_END, judgerank, keyJudgeWindowRate);
+            smjudge = rule.getJudge(NoteType.SCRATCH, judgerank, scratchJudgeWindowRate);
+            scnendmjudge = rule.getJudge(NoteType.LONGSCRATCH_END, judgerank, scratchJudgeWindowRate);
+            mjudgestart = mjudgeend = 0;
+            for (long[] l : nmjudge) {
+                mjudgestart = Math.min(mjudgestart, l[0]);
+                mjudgeend = Math.max(mjudgeend, l[1]);
+            }
+            for (long[] l : smjudge) {
+                mjudgestart = Math.min(mjudgestart, l[0]);
+                mjudgeend = Math.max(mjudgeend, l[1]);
+            }
+        }
+    }
+
     private static class LaneState {
         
         public final int lane;
         
         public final int player;
-        
+
+        /** the player the lane counts for */
+        public final int sideindex;
+
+        public final Side side;
+
         public final int offset;
         
         public final int sckey;
@@ -931,10 +1006,12 @@ public class JudgeManager {
         public long releasetime = Long.MIN_VALUE;
         public int lnendJudge = Integer.MIN_VALUE;
         
-        public LaneState(int lane, LaneProperty property, Lane lanemodel) {
+        public LaneState(int lane, LaneProperty property, Lane lanemodel, Side[] sides) {
             this.lane = lane;
             this.lanemodel = lanemodel;
             this.player = property.getLanePlayer()[lane];
+            this.sideindex = sides.length > 1 ? player : 0;
+            this.side = sides[sideindex];
             this.offset = property.getLaneSkinOffset()[lane];
             this.sckey = property.getLaneScratchAssign()[lane];
             this.laneassign = property.getLaneKeyAssign()[lane];

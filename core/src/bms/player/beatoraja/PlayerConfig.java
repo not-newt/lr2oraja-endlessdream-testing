@@ -1074,6 +1074,17 @@ public final class PlayerConfig {
         return json.prettyPrint(player);
     }
 
+    /**
+     * A copy of all settings of a profile.
+     */
+    public static PlayerConfig copyOf(PlayerConfig player) {
+        final Json json = new Json();
+        json.setIgnoreUnknownFields(true);
+        final PlayerConfig copy = json.fromJson(PlayerConfig.class, getConfigJson(player));
+        copy.validate();
+        return copy;
+    }
+
     public static void write(String playerpath, PlayerConfig player) {
         write(playerpath, player, getConfigJson(player));
     }
