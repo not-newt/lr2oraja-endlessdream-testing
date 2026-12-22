@@ -30,10 +30,13 @@ import com.sun.jna.win32.StdCallLibrary;
  * in win32_joystick.c (same data format, axis range and object order), so the axes and buttons have the same
  * indices and values as in {@link Lwjgl3Controller}, and reads it on every poll.
  * <p>
- * The device is found by the name and GUID that GLFW reports for the joystick. When no device or more than one
- * device matches, or the axis and button counts differ from GLFW's, the controller keeps using the GLFW state.
- * XInput controllers are not matched (GLFW reads them through XInput, not DirectInput). Like
- * {@link Lwjgl3ControllerManager}, the state is not updated while the game window does not have focus.
+ * The device is found by the name and GUID that GLFW reports for the joystick. When no device matches, or the axis
+ * and button counts differ from GLFW's, the controller keeps using the GLFW state. XInput controllers are not matched
+ * (GLFW reads them through XInput, not DirectInput). Like {@link Lwjgl3ControllerManager}, the state is not updated
+ * while the game window does not have focus.
+ * <p>
+ * Controllers of the same model have the same name and GUID. When more than one device matches, all of them are read
+ * and the GLFW state is used until button presses show which one is the joystick (see {@link IdenticalJoysticks}).
  * <p>
  * Right after DirectInput acquires the device, it reports an empty state (axes centered, no buttons pressed) until
  * the controller sends its next report. So until the DirectInput state has been the same as the GLFW state once,
@@ -113,40 +116,26 @@ public final class DirectInputJoystick {
 
 	private final Lwjgl3ControllerManager manager;
 	private final Lwjgl3Controller glfw;
-	private final String name;
-	private Pointer device;
-	private final int[] objectType;
-	private final int[] objectOffset;
-	private final float[] axes;
-	private final boolean[] buttons;
-
-	private final Memory state = new Memory(STATE_SIZE);
+	/** null while it is not known which of {@link #candidates} is the joystick */
+	private Device device;
+	/** the devices that can be the joystick, null for one that is gone; null once {@link #device} is known */
+	private Device[] candidates;
+	private boolean[][] candidateButtons;
+	private IdenticalJoysticks identical;
 	/** true once the DirectInput state has been the same as the GLFW state, see the class comment */
 	private boolean synced;
-	private final Function poll;
-	private final Function getDeviceState;
-	private final Function acquire;
-	private final Object[] deviceArgs;
-	private final Object[] stateArgs;
 
-	private DirectInputJoystick(Lwjgl3Controller controller, Pointer device, List<int[]> objects, int axisCount) {
+	/** @param byPresses whether button presses have to show which device it is, also when only one is left */
+	private DirectInputJoystick(Lwjgl3Controller controller, List<Device> devices, boolean byPresses) {
 		this.manager = controller.manager;
 		this.glfw = controller;
-		this.name = controller.name;
-		this.device = device;
-		objectType = new int[objects.size()];
-		objectOffset = new int[objects.size()];
-		for (int i = 0; i < objects.size(); i++) {
-			objectType[i] = objects.get(i)[0];
-			objectOffset[i] = objects.get(i)[1];
+		if (byPresses) {
+			candidates = devices.toArray(new Device[0]);
+			candidateButtons = devices.stream().map(d -> d.buttons).toArray(boolean[][]::new);
+			identical = new IdenticalJoysticks(candidates.length, controller.buttonState.length);
+		} else {
+			device = devices.get(0);
 		}
-		axes = new float[axisCount];
-		buttons = new boolean[controller.buttonState.length];
-		poll = method(device, DEVICE_POLL);
-		getDeviceState = method(device, DEVICE_GET_DEVICE_STATE);
-		acquire = method(device, DEVICE_ACQUIRE);
-		deviceArgs = new Object[] { device };
-		stateArgs = new Object[] { device, STATE_SIZE, state };
 	}
 
 	/**
@@ -165,25 +154,60 @@ public final class DirectInputJoystick {
 
 	private static synchronized DirectInputJoystick open(Lwjgl3Controller glfw) {
 		final long start = System.nanoTime();
-		Pointer device = null;
+		final List<Device> devices = new ArrayList<>();
 		try {
 			final Pointer di = directInput();
-			final byte[] instance = findDevice(di, glfw);
-			if (instance == null) {
+			final List<byte[]> matches = findDevices(di, glfw);
+			if (matches.isEmpty()) {
+				logger.info("Controller {} ({}): no DirectInput device matches; using the GLFW state", label(glfw), glfw.guid);
 				return null;
 			}
-			final Memory instanceGuid = new Memory(16);
-			instanceGuid.write(0, instance, 0, 16);
-			final PointerByReference created = new PointerByReference();
-			check(method(di, DI_CREATE_DEVICE).invokeInt(new Object[] { di, instanceGuid, created, null }), "CreateDevice");
-			device = created.getValue();
+			for (byte[] instance : matches) {
+				final Device device = openDevice(di, instance, glfw);
+				if (device != null) {
+					devices.add(device);
+				}
+			}
+			if (devices.isEmpty()) {
+				logger.info("Controller {}: using the GLFW state", label(glfw));
+				return null;
+			}
+			final long millis = (System.nanoTime() - start) / 1000000;
+			// when more than one matched, the one left does not have to be the right one: another one can have failed
+			if (matches.size() == 1) {
+				logger.info("Controller {} is read with DirectInput ({}, set up in {} ms)", label(glfw),
+						devices.get(0).description, millis);
+				return new DirectInputJoystick(glfw, devices, false);
+			}
+			logger.info("Controller {}: {} DirectInput devices have this name and ID; using the GLFW state until button presses show which one it is (set up in {} ms)",
+					label(glfw), matches.size(), millis);
+			return new DirectInputJoystick(glfw, devices, true);
+		} catch (Throwable e) {
+			logger.warn("Controller {}: DirectInput unavailable, using the GLFW state: {}", label(glfw), e.toString());
+			devices.forEach(Device::close);
+			return null;
+		}
+	}
+
+	/** Name and number of the joystick for the log: identical controllers have the same name */
+	private static String label(Lwjgl3Controller glfw) {
+		return glfw.name + " (joystick " + (glfw.index + 1) + ")";
+	}
+
+	/** @return the device, or null when its axes and buttons are not the ones GLFW reports */
+	private static Device openDevice(Pointer di, byte[] instance, Lwjgl3Controller glfw) {
+		final Memory instanceGuid = new Memory(16);
+		instanceGuid.write(0, instance, 0, 16);
+		final PointerByReference created = new PointerByReference();
+		check(method(di, DI_CREATE_DEVICE).invokeInt(new Object[] { di, instanceGuid, created, null }), "CreateDevice");
+		final Pointer device = created.getValue();
+		try {
 			// from here on the same steps as GLFW's deviceCallback()
 			check(method(device, DEVICE_SET_DATA_FORMAT).invokeInt(new Object[] { device, dataFormat }), "SetDataFormat");
 			final Memory axisMode = property(20, DIPH_DEVICE, 0);
 			axisMode.setInt(16, DIPROPAXISMODE_ABS);
 			check(method(device, DEVICE_SET_PROPERTY).invokeInt(new Object[] { device, DIPROP_AXISMODE, axisMode }), "SetProperty(AXISMODE)");
 
-			final Pointer dev = device;
 			final List<int[]> objects = new ArrayList<>();
 			final int[] counts = new int[4];
 			final Function setProperty = method(device, DEVICE_SET_PROPERTY);
@@ -204,7 +228,7 @@ public final class DirectInputJoystick {
 						final Memory range = property(24, DIPH_BYID, object.getInt(24));
 						range.setInt(16, -32768);
 						range.setInt(20, 32767);
-						if (setProperty.invokeInt(new Object[] { dev, DIPROP_RANGE, range }) < 0) {
+						if (setProperty.invokeInt(new Object[] { device, DIPROP_RANGE, range }) < 0) {
 							return DIENUM_CONTINUE;
 						}
 						final int objectType = guid == GUID_SLIDER ? TYPE_SLIDER : TYPE_AXIS;
@@ -226,21 +250,16 @@ public final class DirectInputJoystick {
 
 			final int axisCount = counts[TYPE_AXIS] + counts[TYPE_SLIDER];
 			if (!sameCountsAsGlfw(counts, glfw.axisState.length, glfw.buttonState.length)) {
-				logger.info("Controller {}: DirectInput reports {} axes, {} buttons and {} hats, GLFW {} axes and {} buttons; using the GLFW state",
-						glfw.name, axisCount, counts[TYPE_BUTTON], counts[TYPE_POV], glfw.axisState.length, glfw.buttonState.length);
+				logger.info("Controller {}: DirectInput reports {} axes, {} buttons and {} hats, GLFW {} axes and {} buttons; not using this device",
+						label(glfw), axisCount, counts[TYPE_BUTTON], counts[TYPE_POV], glfw.axisState.length, glfw.buttonState.length);
 				release(device);
 				return null;
 			}
-			final DirectInputJoystick joystick = new DirectInputJoystick(glfw, device, objects, axisCount);
-			logger.info("Controller {} is read with DirectInput ({} axes, {} buttons, {} hats, set up in {} ms)", glfw.name,
-					axisCount, counts[TYPE_BUTTON], counts[TYPE_POV], (System.nanoTime() - start) / 1000000);
-			return joystick;
+			return new Device(device, objects, axisCount, counts[TYPE_BUTTON],
+					axisCount + " axes, " + counts[TYPE_BUTTON] + " buttons, " + counts[TYPE_POV] + " hats");
 		} catch (Throwable e) {
-			logger.warn("Controller {}: DirectInput unavailable, using the GLFW state: {}", glfw.name, e.toString());
-			if (device != null) {
-				release(device);
-			}
-			return null;
+			release(device);
+			throw e;
 		}
 	}
 
@@ -254,27 +273,30 @@ public final class DirectInputJoystick {
 			// Lwjgl3ControllerManager does not poll without focus either
 			return true;
 		}
-		// same as GLFW's _glfwPollJoystickWin32()
-		poll.invokeInt(deviceArgs);
-		int result = getDeviceState.invokeInt(stateArgs);
-		if (result == DIERR_NOTACQUIRED || result == DIERR_INPUTLOST) {
-			acquire.invokeInt(deviceArgs);
-			poll.invokeInt(deviceArgs);
-			result = getDeviceState.invokeInt(stateArgs);
-			// the state can be empty until the controller sends its next report
-			synced = false;
-		}
-		if (result < 0) {
-			logger.info("Controller {}: DirectInput read failed (0x{}), using the GLFW state", name, Integer.toHexString(result));
-			return false;
-		}
-		int ai = 0;
-		int bi = 0;
-		for (int i = 0; i < objectType.length; i++) {
-			final int offset = objectOffset[i];
-			switch (objectType[i]) {
-			case TYPE_AXIS, TYPE_SLIDER -> axes[ai++] = (state.getInt(offset) + 0.5f) / 32767.5f;
-			case TYPE_BUTTON -> buttons[bi++] = (state.getByte(offset) & 0x80) != 0;
+		if (device == null) {
+			if (!readCandidates()) {
+				return false;
+			}
+			final int found = identical.update(glfw.buttonState, candidateButtons, System.nanoTime());
+			if (found < 0) {
+				return true;
+			}
+			device = candidates[found];
+			candidates[found] = null;
+			// not on this thread: it reads the keys, and this can be in the middle of a song
+			final Thread thread = new Thread(takeCandidates(), "DirectInput close");
+			thread.setDaemon(true);
+			thread.start();
+			logger.info("Controller {} is read with DirectInput ({}, found by its button presses)", label(glfw), device.description);
+		} else {
+			final int result = device.read();
+			if (result < 0) {
+				logger.info("Controller {}: DirectInput read failed (0x{}), using the GLFW state", label(glfw), Integer.toHexString(result));
+				return false;
+			}
+			if (device.reacquired) {
+				// the state can be empty until the controller sends its next report
+				synced = false;
 			}
 		}
 		if (!synced) {
@@ -283,7 +305,44 @@ public final class DirectInputJoystick {
 		return true;
 	}
 
+	/** @return false when none of the devices can be read anymore */
+	private boolean readCandidates() {
+		boolean any = false;
+		for (int i = 0; i < candidates.length; i++) {
+			if (candidates[i] == null) {
+				continue;
+			}
+			final int result = candidates[i].read();
+			if (result < 0) {
+				logger.info("Controller {}: DirectInput read failed (0x{}) for one of the devices that match", label(glfw), Integer.toHexString(result));
+				candidates[i].close();
+				candidates[i] = null;
+				candidateButtons[i] = null;
+			} else {
+				any = true;
+			}
+		}
+		return any;
+	}
+
+	/** @return closes the devices that are left in {@link #candidates}, which this method sets to null */
+	private Runnable takeCandidates() {
+		final Device[] left = candidates;
+		candidates = null;
+		candidateButtons = null;
+		identical = null;
+		return () -> {
+			for (Device candidate : left) {
+				if (candidate != null) {
+					candidate.close();
+				}
+			}
+		};
+	}
+
 	private boolean sameAsGlfw() {
+		final float[] axes = device.axes;
+		final boolean[] buttons = device.buttons;
 		for (int i = 0; i < axes.length; i++) {
 			if (axes[i] != glfw.getAxis(i)) {
 				return false;
@@ -302,7 +361,7 @@ public final class DirectInputJoystick {
 		if (!synced) {
 			return glfw.getAxis(axisCode);
 		}
-		return axisCode >= 0 && axisCode < axes.length ? axes[axisCode] : 0;
+		return axisCode >= 0 && axisCode < device.axes.length ? device.axes[axisCode] : 0;
 	}
 
 	/** Same as {@link Lwjgl3Controller#getButton(int)}, from the last {@link #update()} */
@@ -310,19 +369,22 @@ public final class DirectInputJoystick {
 		if (!synced) {
 			return glfw.getButton(buttonCode);
 		}
-		return buttonCode >= 0 && buttonCode < buttons.length && buttons[buttonCode];
+		return buttonCode >= 0 && buttonCode < device.buttons.length && device.buttons[buttonCode];
 	}
 
 	public void close() {
+		if (candidates != null) {
+			takeCandidates().run();
+		}
 		if (device != null) {
-			method(device, DEVICE_UNACQUIRE).invokeInt(deviceArgs);
-			release(device);
+			device.close();
 			device = null;
 		}
+		synced = false;
 	}
 
-	/** @return the DIDEVICEINSTANCE.guidInstance of the only DirectInput device that matches the GLFW joystick, or null */
-	private static byte[] findDevice(Pointer di, Lwjgl3Controller glfw) {
+	/** @return the DIDEVICEINSTANCE.guidInstance of every DirectInput device that matches the GLFW joystick */
+	private static List<byte[]> findDevices(Pointer di, Lwjgl3Controller glfw) {
 		final List<byte[]> matches = new ArrayList<>();
 		final EnumCallback deviceCallback = new EnumCallback() {
 			@Override
@@ -336,12 +398,7 @@ public final class DirectInputJoystick {
 		};
 		check(method(di, DI_ENUM_DEVICES).invokeInt(
 				new Object[] { di, DI8DEVCLASS_GAMECTRL, deviceCallback, null, DIEDFL_ALLDEVICES }), "EnumDevices");
-		if (matches.size() != 1) {
-			logger.info("Controller {} ({}): {} DirectInput devices match; using the GLFW state", glfw.name, glfw.guid,
-					matches.size());
-			return null;
-		}
-		return matches.get(0);
+		return matches;
 	}
 
 	/**
@@ -479,6 +536,75 @@ public final class DirectInputJoystick {
 	private static void check(int result, String call) {
 		if (result < 0) {
 			throw new IllegalStateException(call + " failed: 0x" + Integer.toHexString(result));
+		}
+	}
+
+	/** An opened DirectInput device and its last state */
+	private static final class Device {
+
+		private final Pointer pointer;
+		private final int[] objectType;
+		private final int[] objectOffset;
+		/** axis, button and hat counts for the log */
+		final String description;
+		final float[] axes;
+		final boolean[] buttons;
+		/** whether the last {@link #read()} had to acquire the device */
+		boolean reacquired;
+
+		private final Memory state = new Memory(STATE_SIZE);
+		private final Function poll;
+		private final Function getDeviceState;
+		private final Function acquire;
+		private final Object[] deviceArgs;
+		private final Object[] stateArgs;
+
+		Device(Pointer pointer, List<int[]> objects, int axisCount, int buttonCount, String description) {
+			this.pointer = pointer;
+			this.description = description;
+			objectType = new int[objects.size()];
+			objectOffset = new int[objects.size()];
+			for (int i = 0; i < objects.size(); i++) {
+				objectType[i] = objects.get(i)[0];
+				objectOffset[i] = objects.get(i)[1];
+			}
+			axes = new float[axisCount];
+			buttons = new boolean[buttonCount];
+			poll = method(pointer, DEVICE_POLL);
+			getDeviceState = method(pointer, DEVICE_GET_DEVICE_STATE);
+			acquire = method(pointer, DEVICE_ACQUIRE);
+			deviceArgs = new Object[] { pointer };
+			stateArgs = new Object[] { pointer, STATE_SIZE, state };
+		}
+
+		/** Same as GLFW's _glfwPollJoystickWin32(). @return the HRESULT, negative when the device cannot be read */
+		int read() {
+			poll.invokeInt(deviceArgs);
+			int result = getDeviceState.invokeInt(stateArgs);
+			reacquired = result == DIERR_NOTACQUIRED || result == DIERR_INPUTLOST;
+			if (reacquired) {
+				acquire.invokeInt(deviceArgs);
+				poll.invokeInt(deviceArgs);
+				result = getDeviceState.invokeInt(stateArgs);
+			}
+			if (result < 0) {
+				return result;
+			}
+			int ai = 0;
+			int bi = 0;
+			for (int i = 0; i < objectType.length; i++) {
+				final int offset = objectOffset[i];
+				switch (objectType[i]) {
+				case TYPE_AXIS, TYPE_SLIDER -> axes[ai++] = (state.getInt(offset) + 0.5f) / 32767.5f;
+				case TYPE_BUTTON -> buttons[bi++] = (state.getByte(offset) & 0x80) != 0;
+				}
+			}
+			return result;
+		}
+
+		void close() {
+			method(pointer, DEVICE_UNACQUIRE).invokeInt(deviceArgs);
+			release(pointer);
 		}
 	}
 
