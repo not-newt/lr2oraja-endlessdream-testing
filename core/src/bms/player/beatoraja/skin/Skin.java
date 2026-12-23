@@ -180,11 +180,12 @@ public class Skin {
 			obj.prepare(time, state);
 			return;
 		}
+		final int side = state.getViewSide();
 		state.setViewSide(obj.getPlayer());
 		try {
 			obj.prepare(time, state);
 		} finally {
-			state.setViewSide(0);
+			state.setViewSide(side);
 		}
 	}
 
@@ -194,15 +195,17 @@ public class Skin {
 			obj.draw(renderer);
 			return;
 		}
+		final int side = state.getViewSide();
 		state.setViewSide(obj.getPlayer());
 		try {
 			obj.draw(renderer);
 		} finally {
-			state.setViewSide(0);
+			state.setViewSide(side);
 		}
 	}
 
 	public void prepare(MainState state) {
+		final int side = state.getViewSide();
 		for(SkinObject obj : objects) {
 			state.setViewSide(obj.getPlayer());
 			if(!obj.validate()) {
@@ -238,7 +241,7 @@ public class Skin {
 			}
 			
  		}
-		state.setViewSide(0);
+		state.setViewSide(side);
 		logger.info("描画されないことが確定しているSkinObject削除 : {} / {}", removes.size, objects.size);
 		objects.removeAll(removes, true);
 		objectarray = objects.toArray(SkinObject.class);

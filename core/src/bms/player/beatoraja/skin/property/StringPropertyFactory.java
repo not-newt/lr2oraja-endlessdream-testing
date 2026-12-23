@@ -65,7 +65,7 @@ public class StringPropertyFactory {
 		player(2, (state) -> (state.getPlayerName(false))),
 		target(3, (state) -> {
 			if (state instanceof MusicSelector) {
-				return TargetProperty.getTargetName(state.resource.getPlayerConfig().getTargetid());					
+				return TargetProperty.getTargetName(state.getPlayerConfig().getTargetid());					
 			} else {
 				return state.getPlayerName(true);
 			}
@@ -356,7 +356,7 @@ public class StringPropertyFactory {
 				String[] targets = TargetProperty.getTargets();
 				int id = -1;
 				for(int i = 0;i < targets.length;i++) {
-					if(targets[i].equals(state.resource.getPlayerConfig().getTargetid())) {
+					if(targets[i].equals(state.getPlayerConfig().getTargetid())) {
 						id = i;
 						break;
 					}

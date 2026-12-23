@@ -194,6 +194,8 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 	private final boolean[] selectPressed = new boolean[3];
 	/** for START and SELECT: a device that belongs to no side, such as the keyboard */
 	static final int NO_SIDE = 2;
+	/** the side START and SELECT of such a device belong to in 2-player mode, or -1 for both */
+	private int noSideOwner = -1;
 
 	private Type type = Type.KEYBOARD;
 
@@ -509,12 +511,30 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 
 	/**
 	 * Whether START of a side is pressed, for two players: that of the controller on the side. The keyboard has one
-	 * START for both.
+	 * START, for the player without a controller ({@link #setKeyboardPlayer(int)}).
 	 *
 	 * @param side 0: 1P side, 1: 2P side
 	 */
 	public boolean startPressed(int side) {
-		return startPressed[side] || startPressed[NO_SIDE];
+		return startPressed[side] || startPressed[NO_SIDE] && isKeyboardPlayer(side);
+	}
+
+	/**
+	 * Sets who START and SELECT of the keyboard belong to in 2-player mode
+	 *
+	 * @param side 0: 1P side, 1: 2P side, -1: both
+	 */
+	public void setKeyboardPlayer(int side) {
+		noSideOwner = side;
+	}
+
+	private boolean isKeyboardPlayer(int side) {
+		return noSideOwner == -1 || noSideOwner == side;
+	}
+
+	/** Whether a START or SELECT is pressed that belongs to both players */
+	public boolean isSharedStartSelectPressed() {
+		return noSideOwner == -1 && (startPressed[NO_SIDE] || selectPressed[NO_SIDE]);
 	}
 
 	/** Releases START and SELECT, until they are pressed again */
@@ -566,7 +586,7 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 
 	/** Whether SELECT of a side is pressed (see {@link #startPressed(int)}) */
 	public boolean isSelectPressed(int side) {
-		return selectPressed[side] || selectPressed[NO_SIDE];
+		return selectPressed[side] || selectPressed[NO_SIDE] && isKeyboardPlayer(side);
 	}
 
 	public void setSelectPressed(boolean selectPressed) {

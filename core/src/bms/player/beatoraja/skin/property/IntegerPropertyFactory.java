@@ -504,7 +504,7 @@ public class IntegerPropertyFactory {
 	
 	public enum ValueType {
 		
-		notesdisplaytiming(12, (state) -> (state.main.getPlayerResource().getPlayerConfig().getJudgetiming())), 
+		notesdisplaytiming(12, (state) -> (state.getPlayerConfig().getJudgetiming())), 
 
 		playtime_total_hour(17, (state) -> ((int) (state.main.getPlayerResource().getPlayerData().getPlaytime() / 3600))),
 		playtime_total_minute(18, (state) -> ((int) (state.main.getPlayerResource().getPlayerData().getPlaytime() / 60) % 60)),
@@ -1048,11 +1048,11 @@ public class IntegerPropertyFactory {
 
 	public enum IndexType {
 		
-		showjudgearea(303, (state) -> (state.resource.getPlayerConfig().isShowjudgearea() ? 1 : 0)),
-		markprocessednote(305, (state) -> (state.resource.getPlayerConfig().isMarkprocessednote() ? 1 : 0)),
-		bpmguide(306, (state) -> (state.resource.getPlayerConfig().isBpmguide() ? 1 : 0)),
+		showjudgearea(303, (state) -> (state.getPlayerConfig().isShowjudgearea() ? 1 : 0)),
+		markprocessednote(305, (state) -> (state.getPlayerConfig().isMarkprocessednote() ? 1 : 0)),
+		bpmguide(306, (state) -> (state.getPlayerConfig().isBpmguide() ? 1 : 0)),
 
-		customjudge(301, (state) -> (state.resource.getPlayerConfig().isCustomJudge() ? 1 : 0)),
+		customjudge(301, (state) -> (state.getPlayerConfig().isCustomJudge() ? 1 : 0)),
 		lnmode(308, (state) -> {
 			if (state instanceof BMSPlayer || state instanceof MusicResult) {
 				SongData model = state.resource.getSongdata();
@@ -1068,7 +1068,7 @@ public class IntegerPropertyFactory {
 			}
 			return state.resource.getPlayerConfig().getLnmode();
 		}),
-		notesdisplaytimingautoadjust(75, (state) -> (state.resource.getPlayerConfig().isNotesDisplayTimingAutoAdjust() ? 1 : 0)),
+		notesdisplaytimingautoadjust(75, (state) -> (state.getPlayerConfig().isNotesDisplayTimingAutoAdjust() ? 1 : 0)),
 		gaugeautoshift(78, (state) -> (state.getPlayerConfig().getGaugeAutoShift())),
 		bottomshiftablegauge(341, (state) -> (state.getPlayerConfig().getBottomShiftableGauge())),
 		bga(72, (state) -> (state.resource.getConfig().getBga())),

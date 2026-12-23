@@ -49,6 +49,14 @@ class TwoPlayerModeTest {
     }
 
     @Test
+    void startOfTheKeyboardBelongsToThePlayerWithoutAController() {
+        assertEquals(0, TwoPlayerMode.getKeyboardPlayer(new String[] { "", "B" }));
+        assertEquals(1, TwoPlayerMode.getKeyboardPlayer(new String[] { "A", "" }));
+        assertEquals(-1, TwoPlayerMode.getKeyboardPlayer(new String[] { "A", "B" }));
+        assertEquals(-1, TwoPlayerMode.getKeyboardPlayer(new String[] { "", "" }));
+    }
+
+    @Test
     void keyConfigsAreSideBySide() {
         final PlayModeConfig left = config(100, 1);
         final PlayModeConfig right = config(200, 11);

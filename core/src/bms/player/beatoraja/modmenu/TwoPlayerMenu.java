@@ -123,6 +123,15 @@ public class TwoPlayerMenu {
                 final PlayerConfig player = twoplayer.getPlayerConfig(side);
                 combo("##gas" + side, player.getGaugeAutoShift(), TwoPlayerMode.GAS_NAMES, player::setGaugeAutoShift);
             });
+            row("Offset (ms)", side -> {
+                final PlayerConfig player = twoplayer.getPlayerConfig(side);
+                number("##offset" + side, player.getJudgetiming(), 1, value -> player.setJudgetiming(
+                        MathUtils.clamp(value, PlayerConfig.JUDGETIMING_MIN, PlayerConfig.JUDGETIMING_MAX)));
+            });
+            row("Offset auto adjust", side -> {
+                final PlayerConfig player = twoplayer.getPlayerConfig(side);
+                checkbox("##offsetauto" + side, player.isNotesDisplayTimingAutoAdjust(), player::setNotesDisplayTimingAutoAdjust);
+            });
 
             ImGui.tableNextRow();
             ImGui.tableSetColumnIndex(0);

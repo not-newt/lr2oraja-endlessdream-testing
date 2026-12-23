@@ -414,7 +414,7 @@ public class EventFactory {
 			}
 		}),
 		notesdisplaytiming(74, (state, arg1) -> {
-	        final PlayerConfig config = state.resource.getPlayerConfig();
+	        final PlayerConfig config = state.getPlayerConfig();
 
 	        int inc = arg1 >= 0 ? (config.getJudgetiming() < PlayerConfig.JUDGETIMING_MAX ? 1 : 0)
 	        		: (config.getJudgetiming() > PlayerConfig.JUDGETIMING_MIN ? -1 : 0);
@@ -427,7 +427,7 @@ public class EventFactory {
 	        }
 		}),
 		notesdisplaytimingautoadjust(75, (state) -> {
-	        final PlayerConfig config = state.resource.getPlayerConfig();
+	        final PlayerConfig config = state.getPlayerConfig();
             config.setNotesDisplayTimingAutoAdjust(!config.isNotesDisplayTimingAutoAdjust());
 			if(state instanceof MusicSelector) {
                 state.play(OPTION_CHANGE);		        	
@@ -435,7 +435,7 @@ public class EventFactory {
 		}),
 		target(77, (state, arg1) -> {
 			if(state instanceof MusicSelector) {
-		        final PlayerConfig config = state.resource.getPlayerConfig();
+		        final PlayerConfig config = state.getPlayerConfig();
 	            final String[] targets = TargetProperty.getTargets();
 	            int index = 0;
 	            for(;index < targets.length;index++) {
@@ -456,7 +456,7 @@ public class EventFactory {
 		bottomshiftablegauge(341, (state, arg1) -> {
 			if(state instanceof MusicSelector selector) {
 				final int gaugelength = 3;
-				selector.resource.getPlayerConfig().setBottomShiftableGauge((selector.resource.getPlayerConfig().getBottomShiftableGauge() + (arg1 >= 0 ? 1 : gaugelength - 1)) % gaugelength);
+				selector.getPlayerConfig().setBottomShiftableGauge((selector.getPlayerConfig().getBottomShiftableGauge() + (arg1 >= 0 ? 1 : gaugelength - 1)) % gaugelength);
 				selector.play(OPTION_CHANGE);
 			}
 		}),

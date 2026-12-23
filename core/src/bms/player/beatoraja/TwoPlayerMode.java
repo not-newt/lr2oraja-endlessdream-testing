@@ -270,6 +270,7 @@ public class TwoPlayerMode {
 		for (int i = 0; i < SIDES; i++) {
 			result.getController()[i].setName(controllers[i]);
 		}
+		main.getInputProcessor().setKeyboardPlayer(getKeyboardPlayer(controllers));
 		return result;
 	}
 
@@ -287,6 +288,15 @@ public class TwoPlayerMode {
 			used[i] = Arrays.stream(controller.getKeyAssign()).anyMatch(key -> key != -1);
 		}
 		return assignControllers(wanted, used, isCurrentProfile(1) ? 1 : 0, connected);
+	}
+
+	/**
+	 * The side that START and SELECT of the keyboard belong to: the only one without a controller, or -1 for both.
+	 *
+	 * @param controllers the controller of each side, or empty
+	 */
+	static int getKeyboardPlayer(String[] controllers) {
+		return controllers[0].isEmpty() == controllers[1].isEmpty() ? -1 : controllers[0].isEmpty() ? 0 : 1;
 	}
 
 	public void setController(int side, String controller) {

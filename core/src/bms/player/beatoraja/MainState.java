@@ -113,7 +113,8 @@ public abstract class MainState {
 	/**
 	 * The player whose values are read: 0: 1P side or the only player, 1: 2P side in 2-player mode. A skin object of
 	 * the 2P side ({@link SkinObject#getPlayer()}) sets it while it is prepared and drawn, so that every number, gauge,
-	 * graph and condition works for either player. Only for the render thread.
+	 * graph and condition works for either player. On the select screen it is the player whose options are shown. Only for
+	 * the render thread.
 	 */
 	public final int getViewSide() {
 		return viewside != 0 && isTwoPlayer() ? viewside : 0;
@@ -170,7 +171,7 @@ public abstract class MainState {
 	}
 
 	/** The name of the player that is viewed, or of the other one */
-	public final String getPlayerName(boolean other) {
+	public String getPlayerName(boolean other) {
 		final TwoPlayerSide[] sides = getSides();
 		if (sides != null) {
 			return sides[other ? 1 - getViewSide() : getViewSide()].name;

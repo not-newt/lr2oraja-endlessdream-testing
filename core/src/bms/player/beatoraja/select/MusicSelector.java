@@ -201,6 +201,18 @@ public final class MusicSelector extends MainState {
 		input.setMidiConfig(pc.getMidiConfig());
 	}
 
+	/** The scores are always those of the current profile, also while the options of the other player are shown */
+	@Override
+	public ScoreDataProperty getScoreDataProperty() {
+		return getScoreDataProperty(0);
+	}
+
+	/** In 2-player mode the player whose options are shown, otherwise the current profile */
+	@Override
+	public String getPlayerName(boolean other) {
+		return !other && isTwoPlayer() ? main.getTwoPlayerMode().getPlayerName(getViewSide()) : super.getPlayerName(other);
+	}
+
 	/** The function of each key on the select screen */
 	public MusicSelectKeyProperty getKeyProperty() {
 		return isTwoPlayer() ? MusicSelectKeyProperty.BEAT_14K : MusicSelectKeyProperty.values[config.getMusicselectinput()];

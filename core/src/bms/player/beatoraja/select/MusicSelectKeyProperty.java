@@ -57,67 +57,83 @@ public enum MusicSelectKeyProperty {
 		this.assign = assign;
 	}
 
-    public int getAnalogChange(BMSPlayerInputProcessor input, MusicSelectKey code) {
-        int dTicks = 0;
-        for (int i = 0; i < assign.length; i++) {
-            for (MusicSelectKey index : assign[i]) {
-                if (code == index && input.isAnalogInput(i)) {
-                    dTicks += input.getAnalogDiffAndReset(i, 200);
-                }
-            }
-        }
-        return dTicks;
-    }
+	/** both players, or the only one */
+	public static final int ALL = -1;
 
-    public boolean isNonAnalogPressed(BMSPlayerInputProcessor input, MusicSelectKey code, boolean resetState) {
-    	for (int i = 0; i < assign.length; i++) {
-            for (MusicSelectKey index : assign[i]) {
-                if (code == index && input.getKeyState(i)) {
-                    if (input.isAnalogInput(i)) continue;
-                    if (resetState) {
-						return input.resetKeyChangedTime(i);
-                    } else {
-                        return true;
-                    }
+	/** the first key of a side: 0: 1P side (the first half of the keys), 1: 2P side, ALL: both */
+	private int first(int side) {
+		return side == 1 ? assign.length / 2 : 0;
+	}
 
-                }
-            }
-        }
-        return false;
-    }
+	/** the key after the last one of a side */
+	private int end(int side) {
+		return side == 0 ? assign.length / 2 : assign.length;
+	}
+
+	public int getAnalogChange(BMSPlayerInputProcessor input, MusicSelectKey code) {
+		return getAnalogChange(input, code, ALL);
+	}
+
+	public int getAnalogChange(BMSPlayerInputProcessor input, MusicSelectKey code, int side) {
+		int dTicks = 0;
+		for (int i = first(side); i < end(side); i++) {
+			for (MusicSelectKey index : assign[i]) {
+				if (code == index && input.isAnalogInput(i)) {
+					dTicks += input.getAnalogDiffAndReset(i, 200);
+				}
+			}
+		}
+		return dTicks;
+	}
+
+	public boolean isNonAnalogPressed(BMSPlayerInputProcessor input, MusicSelectKey code, boolean resetState) {
+		return isNonAnalogPressed(input, code, resetState, ALL);
+	}
+
+	public boolean isNonAnalogPressed(BMSPlayerInputProcessor input, MusicSelectKey code, boolean resetState, int side) {
+		return isPressed(input, code, resetState, side, false);
+	}
 
 	public boolean isPressed(BMSPlayerInputProcessor input, MusicSelectKey code, boolean resetState) {
-		for (int i = 0; i < assign.length; i++) {
-			for (MusicSelectKey index : assign[i]) {
-				if (code == index && input.getKeyState(i)) {
-					if (resetState) {
-						return input.resetKeyChangedTime(i);
-					} else {
-						return true;
-					}
+		return isPressed(input, code, resetState, ALL);
+	}
 
+	/**
+	 * Whether a key with a function was pressed
+	 *
+	 * @param side the player who has to press it. 0: 1P side, 1: 2P side, ALL: either
+	 * @param resetState true to report each press once
+	 */
+	public boolean isPressed(BMSPlayerInputProcessor input, MusicSelectKey code, boolean resetState, int side) {
+		return isPressed(input, code, resetState, side, true);
+	}
+
+	private boolean isPressed(BMSPlayerInputProcessor input, MusicSelectKey code, boolean resetState, int side, boolean analog) {
+		for (int i = first(side); i < end(side); i++) {
+			for (MusicSelectKey index : assign[i]) {
+				if (code == index && input.getKeyState(i) && (analog || !input.isAnalogInput(i))) {
+					return !resetState || input.resetKeyChangedTime(i);
 				}
 			}
 		}
 		return false;
 	}
 
-	/**
-	 * Whether a key of one of two players was pressed
-	 *
-	 * @param side 0: 1P side (the first half of the keys), 1: 2P side
-	 * @param resetState true to report each press once
-	 */
-	public boolean isPressed(BMSPlayerInputProcessor input, MusicSelectKey code, boolean resetState, int side) {
-		final int keys = assign.length / 2;
-		for (int i = side * keys; i < (side + 1) * keys; i++) {
-			for (MusicSelectKey key : assign[i]) {
-				if (code == key && input.getKeyState(i) && (!resetState || input.resetKeyChangedTime(i))) {
-					return true;
-				}
+	/** Whether a player presses any key */
+	public boolean isAnyPressed(BMSPlayerInputProcessor input, int side) {
+		for (int i = first(side); i < end(side); i++) {
+			if (input.getKeyState(i)) {
+				return true;
 			}
 		}
 		return false;
+	}
+
+	/** Forgets the keys a player has pressed until now */
+	public void resetPressed(BMSPlayerInputProcessor input, int side) {
+		for (int i = first(side); i < end(side); i++) {
+			input.resetKeyChangedTime(i);
+		}
 	}
 
     public enum MusicSelectKey {
