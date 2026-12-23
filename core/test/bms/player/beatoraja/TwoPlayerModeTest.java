@@ -12,15 +12,69 @@ import bms.player.beatoraja.play.TwoPlayerSide;
 import bms.player.beatoraja.skin.SkinType;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Tests for the parts of 2-player mode that need no game: controllers, key configs, charts and skin types. */
+/** Tests for the parts of 2-player mode that need no game: profiles, controllers, key configs, charts and skin types. */
 class TwoPlayerModeTest {
 
     private static final boolean[] BOTH = { true, true };
+
+    @Test
+    void profilesAreReadFromTheDiskOnce(@TempDir Path players) throws IOException {
+        final TwoPlayerMode.Profiles profiles = new TwoPlayerMode.Profiles();
+        final Path config = Files.createDirectory(players.resolve("friend")).resolve("config_player.json");
+        Files.writeString(config, "{\"name\":\"FRIEND\"}");
+
+        assertTrue(profiles.exists(players.toString(), "friend"));
+        final PlayerConfig read = profiles.get(players.toString(), "friend");
+        assertEquals("FRIEND", read.getName());
+
+        // changes that are not saved yet stay, also after looking again
+        read.setGauge(3);
+        Files.writeString(config, "{\"name\":\"OTHER\"}");
+        profiles.lookUpAgain();
+        assertSame(read, profiles.get(players.toString(), "friend"));
+        profiles.save(players.toString());
+        assertEquals(3, readConfig(players, "friend").getGauge());
+        assertEquals("FRIEND", readConfig(players, "friend").getName());
+    }
+
+    @Test
+    void aProfileThatCannotBeReadIsTriedAgainOnlyWhenAsked(@TempDir Path players) throws IOException {
+        final TwoPlayerMode.Profiles profiles = new TwoPlayerMode.Profiles();
+        final Path config = Files.createDirectory(players.resolve("friend")).resolve("config_player.json");
+        Files.writeString(config, "{\"name\":\"FRI");
+        assertNull(profiles.get(players.toString(), "friend"));
+        // it is not overwritten with other settings
+        profiles.save(players.toString());
+        assertEquals("{\"name\":\"FRI", Files.readString(config));
+
+        Files.writeString(config, "{\"name\":\"FRIEND\"}");
+        assertNull(profiles.get(players.toString(), "friend"));
+        profiles.lookUpAgain();
+        assertEquals("FRIEND", profiles.get(players.toString(), "friend").getName());
+    }
+
+    @Test
+    void aProfileThatDoesNotExistIsLookedForAgainOnlyWhenAsked(@TempDir Path players) throws IOException {
+        final TwoPlayerMode.Profiles profiles = new TwoPlayerMode.Profiles();
+        assertFalse(profiles.exists(players.toString(), "friend"));
+        Files.createDirectory(players.resolve("friend"));
+        assertFalse(profiles.exists(players.toString(), "friend"));
+        profiles.lookUpAgain();
+        assertTrue(profiles.exists(players.toString(), "friend"));
+    }
+
+    private static PlayerConfig readConfig(Path players, String profile) {
+        return new TwoPlayerMode.Profiles().get(players.toString(), profile);
+    }
 
     @Test
     void eachSideGetsTheControllerOfItsProfile() {

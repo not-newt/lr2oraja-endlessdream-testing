@@ -48,8 +48,8 @@ public class TwoPlayerMode {
 	public static final String[] HSFIX_NAMES = { "OFF", "START BPM", "MAX BPM", "MAIN BPM", "MIN BPM" };
 
 	private final MainController main;
-	/** settings of the profiles in use, except the current one */
-	private final Map<String, PlayerConfig> profiles = new HashMap<>();
+	/** the profiles in use, except the current one */
+	private final Profiles profiles = new Profiles();
 	private final Map<String, PlayDataAccessor> playdata = new HashMap<>();
 	private final PlayerConfig[] guests = new PlayerConfig[SIDES];
 
@@ -75,6 +75,7 @@ public class TwoPlayerMode {
 
 	/** Both players also use the select screen, so it needs the new key config */
 	private void changed() {
+		profiles.lookUpAgain();
 		if (main.getCurrentState() instanceof MusicSelector selector) {
 			selector.updateKeyConfig();
 		}
@@ -131,8 +132,7 @@ public class TwoPlayerMode {
 		if (side == 1 && profile.equals(getProfile(0))) {
 			return true;
 		}
-		return !isCurrentProfile(side)
-				&& !Files.isDirectory(Paths.get(main.getConfig().getPlayerpath() + File.separatorChar + profile));
+		return !isCurrentProfile(side) && !profiles.exists(main.getConfig().getPlayerpath(), profile);
 	}
 
 	/** Whether the current profile, the one the song select screen belongs to, plays on this side. */
@@ -143,19 +143,10 @@ public class TwoPlayerMode {
 	/** The settings of the player on a side. Changes are saved by {@link #save()}, except those of a guest. */
 	public PlayerConfig getPlayerConfig(int side) {
 		if (!isGuest(side)) {
-			final String profile = getProfile(side);
 			if (isCurrentProfile(side)) {
 				return main.getPlayerConfig();
 			}
-			PlayerConfig config = profiles.get(profile);
-			if (config == null) {
-				try {
-					config = PlayerConfig.readPlayerConfig(main.getConfig().getPlayerpath(), profile);
-					profiles.put(profile, config);
-				} catch (PlayerConfigException e) {
-					logger.error("2-player mode: the profile {} could not be read: {}", profile, e.getLocalizedMessage());
-				}
-			}
+			final PlayerConfig config = profiles.get(main.getConfig().getPlayerpath(), getProfile(side));
 			if (config != null) {
 				return config;
 			}
@@ -244,14 +235,18 @@ public class TwoPlayerMode {
 
 	/** Saves the settings of the profiles in use. The current one is saved by the MainController. */
 	public void save() {
-		for (PlayerConfig config : profiles.values()) {
-			PlayerConfig.write(main.getConfig().getPlayerpath(), config);
-		}
+		profiles.save(main.getConfig().getPlayerpath());
+	}
+
+	/** Looks on the disk again for profiles that did not exist or could not be read */
+	public void reloadProfiles() {
+		profiles.lookUpAgain();
 	}
 
 	/** Call when the current profile was changed: it is then read and saved by the MainController. */
 	public void profileChanged() {
 		profiles.remove(main.getConfig().getPlayername());
+		profiles.lookUpAgain();
 		playdata.remove(main.getConfig().getPlayername());
 		Arrays.fill(guests, null);
 	}
@@ -394,5 +389,52 @@ public class TwoPlayerMode {
 
 	private static boolean sharesKeys(int[] left, int[] right) {
 		return Arrays.stream(left).anyMatch(key -> key != -1 && Arrays.stream(right).anyMatch(k -> k == key));
+	}
+
+	/**
+	 * The settings of profiles. Skins ask for them many times in every frame, so the disk is used once for each profile,
+	 * also when it does not exist or cannot be read.
+	 */
+	static final class Profiles {
+
+		private final Map<String, PlayerConfig> configs = new HashMap<>();
+		/** the profiles that were looked for, and whether they exist */
+		private final Map<String, Boolean> exists = new HashMap<>();
+		private final Set<String> unreadable = new HashSet<>();
+
+		boolean exists(String playerpath, String profile) {
+			return exists.computeIfAbsent(profile, id -> Files.isDirectory(Paths.get(playerpath + File.separatorChar + id)));
+		}
+
+		/** The settings of a profile, or null when they cannot be read */
+		PlayerConfig get(String playerpath, String profile) {
+			PlayerConfig config = configs.get(profile);
+			if (config == null && !unreadable.contains(profile)) {
+				try {
+					config = PlayerConfig.readPlayerConfig(playerpath, profile);
+					configs.put(profile, config);
+				} catch (PlayerConfigException e) {
+					unreadable.add(profile);
+					logger.error("2-player mode: the profile {} could not be read: {}", profile, e.getLocalizedMessage());
+				}
+			}
+			return config;
+		}
+
+		/** Forgets which profiles do not exist or cannot be read. Settings that were read stay, with their changes. */
+		void lookUpAgain() {
+			exists.clear();
+			unreadable.clear();
+		}
+
+		void remove(String profile) {
+			configs.remove(profile);
+		}
+
+		void save(String playerpath) {
+			for (PlayerConfig config : configs.values()) {
+				PlayerConfig.write(playerpath, config);
+			}
+		}
 	}
 }

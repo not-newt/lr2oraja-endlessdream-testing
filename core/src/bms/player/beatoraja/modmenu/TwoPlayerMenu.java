@@ -58,6 +58,7 @@ public class TwoPlayerMenu {
 
     /** Reads the names of the profiles */
     public static void reload() {
+        main.getTwoPlayerMode().reloadProfiles();
         final Config config = main.getConfig();
         final List<String> ids = new ArrayList<>(List.of(TwoPlayerMode.GUEST));
         final List<String> names = new ArrayList<>(List.of("GUEST (nothing is saved)"));
