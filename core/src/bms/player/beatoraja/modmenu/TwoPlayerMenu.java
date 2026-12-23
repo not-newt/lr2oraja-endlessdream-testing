@@ -22,7 +22,6 @@ import imgui.type.ImInt;
 
 import com.badlogic.gdx.math.MathUtils;
 
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -138,8 +137,9 @@ public class TwoPlayerMenu {
             });
             row("Green number", side -> {
                 final PlayConfig play = getPlayConfig(twoplayer, side, mode);
-                number("##green" + side, Math.round(play.getDuration() * 0.6f), 10, value -> play.setDuration(
-                        MathUtils.clamp(Math.round(value / 0.6f), PlayConfig.DURATION_MIN, PlayConfig.DURATION_MAX)));
+                // rounded down like in the skins, so that both show the same
+                number("##green" + side, play.getDuration() * 3 / 5, 10, value -> play.setDuration(
+                        MathUtils.clamp((value * 5 + 2) / 3, PlayConfig.DURATION_MIN, PlayConfig.DURATION_MAX)));
             });
             row("Hi-speed", side -> {
                 final PlayConfig play = getPlayConfig(twoplayer, side, mode);
@@ -189,7 +189,7 @@ public class TwoPlayerMenu {
         final SkinType type = SkinType.getPlaySkinType(mode, true);
         final SkinConfig skin = main.getPlayerConfig().getSkin()[type.getId()];
         final boolean chosen = skin != null && skin.getPath() != null && !skin.getPath().isEmpty();
-        ImGui.text("Skin for " + MODE_NAMES[MODE.get()] + ": " + (chosen ? Paths.get(skin.getPath()).getFileName()
+        ImGui.text("Skin for " + MODE_NAMES[MODE.get()] + ": " + (chosen ? skin.getPath()
                 : "none chosen, so the " + type.getLaneMode().key / 9 * 7 + "-key skin is used"));
         if (!chosen) {
             ImGui.text("Choose one for \"" + type.getName() + "\" in the skin settings.");
