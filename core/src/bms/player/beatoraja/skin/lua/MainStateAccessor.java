@@ -7,6 +7,11 @@ import bms.player.beatoraja.skin.SkinPropertyMapper;
 import bms.player.beatoraja.skin.property.*;
 import org.luaj.vm2.*;
 import org.luaj.vm2.lib.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.badlogic.gdx.math.MathUtils;
 
@@ -15,7 +20,11 @@ import com.badlogic.gdx.math.MathUtils;
  */
 public class MainStateAccessor {
 
+	private static final Logger logger = LoggerFactory.getLogger(MainStateAccessor.class);
+
 	private final MainState state;
+	/** the values the skin asked for that do not exist */
+	private final Set<String> missing = ConcurrentHashMap.newKeySet();
 
 	public MainStateAccessor(MainState state) {
 		this.state = state;
@@ -183,6 +192,17 @@ public class MainStateAccessor {
 	}
 
 	/**
+	 * Whether there is a value for an ID. Skins made for other players can ask for some that do not exist here, and do
+	 * so many times in every frame, so it is logged once. The value is then 0, false or empty, and -1 for an index.
+	 */
+	private boolean exists(Object prop, String function, LuaValue id) {
+		if (prop == null && missing.add(function + " " + id)) {
+			logger.warn("The skin uses main_state.{}({}), which does not exist", function, id);
+		}
+		return prop != null;
+	}
+
+	/**
 	 * ID指定で真理値(OPTION_*)を取得する関数
 	 * NOTE: 呼び出しの度にBooleanPropertyを生成しており効率が悪いため非推奨
 	 */
@@ -190,7 +210,7 @@ public class MainStateAccessor {
 		@Override
 		public LuaValue call(LuaValue luaValue) {
 			BooleanProperty prop = BooleanPropertyFactory.getBooleanProperty(luaValue.toint());
-			return LuaBoolean.valueOf(prop.get(state));
+			return LuaBoolean.valueOf(exists(prop, "option", luaValue) && prop.get(state));
 		}
 	}
 
@@ -202,7 +222,7 @@ public class MainStateAccessor {
 		@Override
 		public LuaValue call(LuaValue luaValue) {
 			IntegerProperty prop = IntegerPropertyFactory.getIntegerProperty(luaValue.toint());
-			return LuaNumber.valueOf(prop.get(state));
+			return LuaNumber.valueOf(exists(prop, "number", luaValue) ? prop.get(state) : 0);
 		}
 	}
 
@@ -214,7 +234,7 @@ public class MainStateAccessor {
 		@Override
 		public LuaValue call(LuaValue luaValue) {
 			FloatProperty prop = FloatPropertyFactory.getRateProperty(luaValue.toint());
-			return LuaDouble.valueOf(prop.get(state));
+			return LuaDouble.valueOf(exists(prop, "float_number", luaValue) ? prop.get(state) : 0);
 		}
 	}
 
@@ -226,7 +246,7 @@ public class MainStateAccessor {
 		@Override
 		public LuaValue call(LuaValue luaValue) {
 			StringProperty prop = StringPropertyFactory.getStringProperty(luaValue.toint());
-			return LuaString.valueOf(prop.get(state));
+			return LuaString.valueOf(exists(prop, "text", luaValue) ? prop.get(state) : "");
 		}
 	}
 
@@ -330,7 +350,7 @@ public class MainStateAccessor {
 		@Override
 		public LuaValue call(LuaValue luaValue) {
 			IntegerProperty prop = IntegerPropertyFactory.getImageIndexProperty(luaValue.toint());
-			return LuaNumber.valueOf(prop.get(state));
+			return LuaNumber.valueOf(exists(prop, "event_index", luaValue) ? prop.get(state) : -1);
 		}
 	}
 

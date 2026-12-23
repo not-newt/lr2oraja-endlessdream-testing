@@ -1,6 +1,8 @@
 package bms.player.beatoraja.skin.lua;
 
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +29,9 @@ public class SkinLuaAccessor {
 	
 	private final Globals globals;
 
+	/** the errors that were logged */
+	private final Set<String> runtimeExceptions = ConcurrentHashMap.newKeySet();
+
 	// 各機能のエクスポート先を globals にするかどうか
 	private final boolean isGlobal;
 
@@ -44,6 +49,17 @@ public class SkinLuaAccessor {
 			globals.package_.setIsLoaded(MAIN_STATE, new LuaTable());
 			globals.package_.setIsLoaded(TIMER_UTIL, new LuaTable());
 			globals.package_.setIsLoaded(EVENT_UTIL, new LuaTable());
+		}
+	}
+
+	/**
+	 * Logs each error of a skin's functions once: they are called many times in every frame, which could fill the log
+	 * with gigabytes.
+	 */
+	private void logRuntimeException(RuntimeException e) {
+		final String message = String.valueOf(e.getMessage());
+		if (runtimeExceptions.size() < 100 && runtimeExceptions.add(message)) {
+			logger.warn("Lua実行時の例外 : {}", message);
 		}
 	}
 
@@ -69,7 +85,7 @@ public class SkinLuaAccessor {
 				try {
 					return function.call().toboolean();
 				} catch (RuntimeException e) {
-					logger.warn("Lua実行時の例外 : {}", e.getMessage());
+					logRuntimeException(e);
 					return false;
 				}
 			}
@@ -93,7 +109,7 @@ public class SkinLuaAccessor {
 				try{
 					return function.call().toint();
 				} catch (RuntimeException e) {
-					logger.warn("Lua実行時の例外 : {}", e.getMessage());
+					logRuntimeException(e);
 					return 0;
 				}
 			}
@@ -117,7 +133,7 @@ public class SkinLuaAccessor {
 				try{
 					return function.call().tofloat();
 				} catch (RuntimeException e) {
-					logger.warn("Lua実行時の例外 : {}", e.getMessage());
+					logRuntimeException(e);
 					return 0f;
 				}
 			}
@@ -141,7 +157,7 @@ public class SkinLuaAccessor {
 				try {
 					return function.call().tojstring();
 				} catch (RuntimeException e) {
-					logger.warn("Lua実行時の例外：{}", e.getMessage());
+					logRuntimeException(e);
 					return "";
 				}
 			}
@@ -188,7 +204,7 @@ public class SkinLuaAccessor {
 				try {
 					return timerFunction.call().tolong();
 				} catch (RuntimeException e) {
-					logger.warn("Lua実行時の例外：{}", e.getMessage());
+					logRuntimeException(e);
 					return Long.MIN_VALUE;
 				}
 			}
@@ -212,7 +228,7 @@ public class SkinLuaAccessor {
 				try{
 					function.call();
 				} catch (RuntimeException e) {
-					logger.warn("Lua実行時の例外 : {}", e.getMessage());
+					logRuntimeException(e);
 				}
 			});
 		case 1:
@@ -220,7 +236,7 @@ public class SkinLuaAccessor {
 				try{
 					function.call(LuaNumber.valueOf(arg1));
 				} catch (RuntimeException e) {
-					logger.warn("Lua実行時の例外 : {}", e.getMessage());
+					logRuntimeException(e);
 				}
 			});
 		case 2:
@@ -228,7 +244,7 @@ public class SkinLuaAccessor {
 				try{
 					function.call(LuaNumber.valueOf(arg1), LuaNumber.valueOf(arg2));
 				} catch (RuntimeException e) {
-					logger.warn("Lua実行時の例外 : {}", e.getMessage());
+					logRuntimeException(e);
 				}
 			});
 		default:
@@ -253,7 +269,7 @@ public class SkinLuaAccessor {
 				try{
 					function.call(LuaDouble.valueOf(value));
 				} catch (RuntimeException e) {
-					logger.warn("Lua実行時の例外：{}", e.getMessage());
+					logRuntimeException(e);
 				}
 			}
 		};
