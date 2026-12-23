@@ -471,8 +471,13 @@ public class BMSPlayer extends MainState {
 					logger.info("アシスト譜面オプションが選択されました");
 					final int level = mod.getAssistLevel() == PatternModifier.AssistLevel.ASSIST ? 2 : 1;
 					if (isTwoPlayer) {
-						final int side = mod == side2 ? 1 : 0;
-						sideAssist[side] = Math.max(sideAssist[side], level);
+						// a random that both players have counts for both
+						if (sameRandom || mod != side2) {
+							sideAssist[0] = Math.max(sideAssist[0], level);
+						}
+						if (sameRandom || mod == side2) {
+							sideAssist[1] = Math.max(sideAssist[1], level);
+						}
 					} else {
 						assist = Math.max(assist, level);
 						score = false;
@@ -490,7 +495,6 @@ public class BMSPlayer extends MainState {
 				TwoPlayerMode.shareRandom(model, mirror);
 				playinfo.randomoption2seed = playinfo.randomoptionseed;
 				patternArray[1] = TwoPlayerMode.shareRandomPattern(patternArray[0], resource.getOriginalMode(), mirror);
-				sideAssist[1] = sideAssist[0];
 				logger.info("2-player mode: the 2P side has the random of the 1P side{}", mirror ? ", mirrored" : "");
 			}
 //			playinfo.pattern = pattern.toArray(new PatternModifyLog[pattern.size()]);
