@@ -325,6 +325,12 @@ public class CourseResult extends AbstractResult {
 		return resource.getCourseScoreData();
 	}
 
+	/** Courses are always played alone, by the current profile, also while 2-player mode is on */
+	@Override
+	public boolean isTwoPlayer() {
+		return false;
+	}
+
 	static class IRSendStatus {
 		public final IRConnection ir;
 		public final CourseData course;
