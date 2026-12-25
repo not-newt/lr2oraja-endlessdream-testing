@@ -272,11 +272,13 @@ public class CourseResult extends AbstractResult {
 				Arrays.asList(resource.getCourseData().getSong()).stream().mapToInt(sd -> sd.getNotes()).sum());
 		getScoreDataProperty().update(newscore);
 
-		main.getPlayDataAccessor().writeScoreData(newscore, models, config.getLnmode(),
-				random, resource.getConstraint(), resource.isUpdateCourseScore());
-
-
-		logger.info("スコアデータベース更新完了 ");
+		if (resource.getPlayMode().mode == BMSPlayerMode.Mode.PLAY) {
+			main.getPlayDataAccessor().writeScoreData(newscore, models, config.getLnmode(),
+					random, resource.getConstraint(), resource.isUpdateCourseScore());
+			logger.info("スコアデータベース更新完了 ");
+		} else {
+			logger.info("プレイモードが{}のため、スコア登録はされません", resource.getPlayMode().mode.name());
+		}
 	}
 
 	public int getJudgeCount(int judge, boolean fast) {
