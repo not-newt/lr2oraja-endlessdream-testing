@@ -113,6 +113,8 @@ public final class KeyInputLog implements Validatable {
 			presstime = time * 1000;
 			time = 0;
 		}
-		return presstime >= 0 && keycode >= 0;
+		// The time counts from the original start of the song. It is negative for a key pressed in the
+		// silence that is added when the first note comes too early (PlayerResource.getMarginTime()).
+		return keycode >= 0;
 	}
 }
