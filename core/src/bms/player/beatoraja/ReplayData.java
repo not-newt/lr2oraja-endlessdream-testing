@@ -133,4 +133,13 @@ public final class ReplayData implements Validatable {
 		pattern = pattern != null ? Validatable.removeInvalidElements(pattern) : null;
 		return keylog.length > 0;
 	}
+
+	/**
+	 * Like {@link #validate()}, but a song in which no key was pressed at all is valid too: in a course, the player can
+	 * let the gauge run out, and the replay of the other songs is still good. A key log that cannot be read is not.
+	 */
+	boolean validateForCourse() {
+		final boolean noKeyPressed = keyinput == null && (keylog == null || keylog.length == 0);
+		return validate() || noKeyPressed;
+	}
 }
