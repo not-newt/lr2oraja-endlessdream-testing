@@ -423,4 +423,46 @@ class LowLatencyVsyncTest {
 		assertTrue(P120 - 500_000 - next <= 5_000 + P120 / 256, "to " + next);
 	}
 
+	/** @return how many of the intervals were reported as waits without a refresh */
+	private static int withoutRefresh(int rounds, long... intervals) {
+		final LowLatencyVsync.NoRefreshDetector detector = new LowLatencyVsync.NoRefreshDetector();
+		int reported = 0;
+		for (int i = 0; i < rounds; i++) {
+			for (long interval : intervals) {
+				if (detector.add(interval)) {
+					reported++;
+				}
+			}
+		}
+		return reported;
+	}
+
+	@Test
+	void refreshesAreNotTakenAsWaitsWithoutARefresh() {
+		// 60, 165, 500 and 1000 Hz
+		assertEquals(0, withoutRefresh(1000, 16_666_667));
+		assertEquals(0, withoutRefresh(1000, 6_060_606));
+		assertEquals(0, withoutRefresh(1000, 2 * MS));
+		assertEquals(0, withoutRefresh(1000, 1 * MS));
+	}
+
+	@Test
+	void aLateWakeUpIsNotTakenAsAWaitWithoutARefresh() {
+		// woke up 1.9 ms late at 500 Hz: the next wait takes 0.1 ms, again and again
+		assertEquals(0, withoutRefresh(1000, 3_900_000, 100_000));
+		// 0.7 ms late at 1000 Hz
+		assertEquals(0, withoutRefresh(1000, 1_700_000, 300_000));
+	}
+
+	@Test
+	void waitsThatReturnAtOnceAreSeenAfterAFew() {
+		final LowLatencyVsync.NoRefreshDetector detector = new LowLatencyVsync.NoRefreshDetector();
+		detector.add(6 * MS);
+		for (int i = 1; i < LowLatencyVsync.NoRefreshDetector.WAITS; i++) {
+			assertFalse(detector.add(2_000));
+		}
+		assertTrue(detector.add(2_000));
+		// starts over
+		assertFalse(detector.add(2_000));
+	}
 }
