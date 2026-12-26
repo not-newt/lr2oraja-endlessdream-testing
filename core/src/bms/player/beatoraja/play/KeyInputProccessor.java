@@ -237,7 +237,8 @@ class KeyInputProccessor {
 				input.resetAllKeyState();
 			}
 
-			logger.info("入力パフォーマンス(max ms) : {}", frametime);
+			// frametime is in microseconds
+			logger.info("入力パフォーマンス(max ms) : {}", frametime / 1000.0);
 		}
 	}
 }
