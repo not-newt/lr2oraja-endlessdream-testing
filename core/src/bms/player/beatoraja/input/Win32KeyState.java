@@ -25,7 +25,7 @@ import com.sun.jna.platform.win32.WinDef.HWND;
  * <p>
  * Keys are matched by physical position like GLFW does: libGDX key -> GLFW key -> scancode -> virtual key
  * of the game window's keyboard layout. Keys whose virtual key is shared with another physical key keep
- * using GLFW: numpad keys, Enter, and keys that do not map back to the same scancode (arrows, Home, ...).
+ * using GLFW: numpad keys, Enter, Pause, and keys that do not map back to the same scancode (arrows, Home, ...).
  * So does left Ctrl on layouts with AltGr (German, French, ...): Windows sends left Ctrl down with every AltGr
  * press, which GLFW leaves out but GetAsyncKeyState reports.
  * Focus is handled like GLFW: keys only read as pressed while the game window is in the foreground (GLFW
@@ -142,8 +142,10 @@ final class Win32KeyState {
 			return USE_GLFW;
 		}
 		// Numpad keys send different virtual keys depending on NumLock (e.g. numpad 7 is VK_NUMPAD7 or VK_HOME),
-		// and Enter shares VK_RETURN with numpad Enter, so GetAsyncKeyState cannot tell them apart.
-		if ((glfwKey >= GLFW.GLFW_KEY_KP_0 && glfwKey <= GLFW.GLFW_KEY_KP_EQUAL) || glfwKey == GLFW.GLFW_KEY_ENTER) {
+		// and Enter shares VK_RETURN with numpad Enter, so GetAsyncKeyState cannot tell them apart. Pause has the
+		// scancode that Windows maps to NumLock, in both directions, so it would read NumLock instead.
+		if ((glfwKey >= GLFW.GLFW_KEY_KP_0 && glfwKey <= GLFW.GLFW_KEY_KP_EQUAL) || glfwKey == GLFW.GLFW_KEY_ENTER
+				|| glfwKey == GLFW.GLFW_KEY_PAUSE) {
 			return USE_GLFW;
 		}
 		final HKL hkl = layout != null ? new HKL(layout) : null;
