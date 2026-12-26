@@ -298,6 +298,10 @@ public class BMControllerInputProcessor extends BMSPlayerInputDevice {
 		this.enabled = enabled;
 	}
 
+	boolean isAnalogScratchUsed() {
+		return enabled && !jkoc && analogScratchAlgorithm != null;
+	}
+
 	public static class BMKeys {
 
 		public static final int BUTTON_1 = 0;

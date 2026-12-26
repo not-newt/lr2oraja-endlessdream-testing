@@ -640,6 +640,16 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 		}
 	}
 
+	/** whether a controller that is in use has an analog scratch */
+	public boolean isAnalogScratchUsed() {
+		for (BMControllerInputProcessor controller : bminput) {
+			if (controller.isAnalogScratchUsed()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public void disableMouseScratch() {
 		this.getKeyBoardInputProcesseor().getMouseScratchInput().setMouseScratchEnabled(false);
 	};
