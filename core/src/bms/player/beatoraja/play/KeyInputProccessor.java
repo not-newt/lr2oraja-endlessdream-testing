@@ -151,11 +151,18 @@ class KeyInputProccessor {
 		}
 	}
 
+	/**
+	 * Stops the judge. Waits for the end of the pass it is in, at most 50 ms, so that no keysound starts after this.
+	 */
 	public void stopJudge() {
 		if (judge != null) {
 			keyBeamStop = true;
 			isJudgeStarted = false;
 			judge.stop = true;
+			try {
+				judge.join(50);
+			} catch (InterruptedException e) {
+			}
 			judge = null;
 		}
 	}
