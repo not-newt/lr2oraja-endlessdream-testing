@@ -150,11 +150,18 @@ class KeyInputProccessor {
 		}
 	}
 
+	/**
+	 * Stops the judge. Waits for the end of the pass it is in, at most 50 ms, so that no keysound starts after this.
+	 */
 	public void stopJudge() {
 		if (judge != null) {
 			keyBeamStop = true;
 			isJudgeStarted = false;
 			judge.stop = true;
+			try {
+				judge.join(50);
+			} catch (InterruptedException e) {
+			}
 			judge = null;
 		}
 	}
@@ -171,7 +178,8 @@ class KeyInputProccessor {
 		// TODO 判定処理スレッドはJudgeManagerに渡した方がいいかも
 
 		private final TimeLine[] timelines;
-		private boolean stop = false;
+		// set by the render thread (stopJudge)
+		private volatile boolean stop = false;
 		/**
 		 * 自動入力するキー入力ログ
 		 */

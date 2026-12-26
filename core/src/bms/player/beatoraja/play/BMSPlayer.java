@@ -801,6 +801,9 @@ public class BMSPlayer extends MainState {
 						// FAILED移行
 						state = STATE_FAILED;
 						timer.setTimerOn(TIMER_FAILED);
+						// before the sounds are stopped: these threads would start new ones until the next frame
+						keyinput.stopJudge();
+						keysound.stopBGPlay();
 						if (resource.mediaLoadFinished()) {
 							main.getAudioProcessor().stop((Note) null);
 						}
@@ -1144,6 +1147,9 @@ public class BMSPlayer extends MainState {
 			main.getAudioProcessor().setGlobalPitch(1f);
 			state = STATE_FAILED;
 			timer.setTimerOn(TIMER_FAILED);
+			// before the sounds are stopped: these threads would start new ones until the next frame
+			keyinput.stopJudge();
+			keysound.stopBGPlay();
 			if (resource.mediaLoadFinished()) {
 				main.getAudioProcessor().stop((Note) null);
 			}

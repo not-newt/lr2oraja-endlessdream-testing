@@ -40,9 +40,20 @@ public class KeySoundProcessor {
 		autoThread.start();
 	}
 	
+	/**
+	 * Stops the background sounds. Waits for the end of the sounds that are being started, at most 50 ms, so that none
+	 * starts after this.
+	 */
 	public void stopBGPlay() {
 		if (autoThread != null) {
 			autoThread.stop = true;
+			// it may be sleeping until the next note
+			autoThread.interrupt();
+			try {
+				autoThread.join(50);
+			} catch (InterruptedException e) {
+			}
+			autoThread = null;
 		}
 	}
 	
@@ -53,7 +64,8 @@ public class KeySoundProcessor {
 	 */
 	class AutoplayThread extends Thread {
 
-		private boolean stop = false;
+		// set by the render thread (stopBGPlay)
+		private volatile boolean stop = false;
 
 		private final long starttime;
 		final TimeLine[] timelines;
