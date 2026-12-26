@@ -1203,7 +1203,9 @@ public class BMSPlayer extends MainState {
 
 	public void update(int judge, long time) {
 		if (this.judge.getCombo() == 0) {
-			bga.setMisslayerTme(time);
+			// The frame's time, not the judge's: the BGA is drawn for the frame's time and does not show the miss layer
+			// before its start, so with a later time, a miss while the layer is shown would hide it for a frame.
+			bga.setMisslayerTme(timer.getNowTime(TIMER_PLAY));
 		}
 		gauge.update(judge);
 		// System.out.println("Now count : " + notes + " - " + totalnotes);
