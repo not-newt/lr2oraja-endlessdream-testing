@@ -44,6 +44,8 @@ import bms.player.beatoraja.song.SongData;
 import bms.player.beatoraja.song.SongDatabaseAccessor;
 import bms.player.beatoraja.song.SongUtils;
 import org.slf4j.jul.JULServiceProvider;
+import bms.player.beatoraja.play.BMSPlayer;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * 起動用クラス
@@ -241,6 +243,7 @@ public class MainLoader extends Application {
 			Graphics.DisplayMode finalGdxDisplayMode = gdxDisplayMode;
 			new Lwjgl3Application(new ApplicationListener() {
 				private LowLatencyVsync lowLatency;
+				private long window;
 
 				public void resume() {
 					main.resume();
@@ -253,7 +256,8 @@ public class MainLoader extends Application {
 				public void render() {
                     if (lowLatency != null) {
                         // outside the "render" measurement, since it waits for the refresh
-                        lowLatency.beforeFrame();
+                        lowLatency.beforeFrame(GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_ICONIFIED) == GLFW.GLFW_TRUE,
+                                isPlaying(main));
                     }
                     try (var perf = PerformanceMetrics.get().Watch("render")) {
                         main.render();
@@ -282,7 +286,8 @@ public class MainLoader extends Application {
 						Gdx.graphics.setFullscreenMode(finalGdxDisplayMode);
 					}
 					if (lowLatencyVsync) {
-						lowLatency = LowLatencyVsync.create(((Lwjgl3Graphics) Gdx.graphics).getWindow().getWindowHandle(), maxFps);
+						window = ((Lwjgl3Graphics) Gdx.graphics).getWindow().getWindowHandle();
+						lowLatency = LowLatencyVsync.create(window, maxFps);
 					}
 				}
 			}, gdxConfig);
@@ -293,6 +298,12 @@ public class MainLoader extends Application {
             System.exit(1);
 		}
 		System.exit(0);
+	}
+
+	/** whether a song is about to start or running */
+	private static boolean isPlaying(MainController main) {
+		return main.getCurrentState() instanceof BMSPlayer player
+				&& (player.getState() == BMSPlayer.STATE_READY || player.getState() == BMSPlayer.STATE_PLAY);
 	}
 
 	public static Graphics.DisplayMode[] getAvailableDisplayMode() {
