@@ -542,8 +542,7 @@ public class BMSPlayer extends MainState {
 
 		judge.init(model, resource);
 
-		rhythm = new RhythmTimerProcessor(model,
-				(getSkin() instanceof PlaySkin) ? ((PlaySkin) getSkin()).getNoteExpansionRate()[0] != 100 || ((PlaySkin) getSkin()).getNoteExpansionRate()[1] != 100 : false);
+		rhythm = createRhythmTimerProcessor();
 
 		bga = resource.getBGAManager();
 
@@ -572,6 +571,11 @@ public class BMSPlayer extends MainState {
                 target != null ? target.decodeGhost() : null,
                 model.getTotalNotes());
         }
+	}
+
+	private RhythmTimerProcessor createRhythmTimerProcessor() {
+		return new RhythmTimerProcessor(model,
+				(getSkin() instanceof PlaySkin) ? ((PlaySkin) getSkin()).getNoteExpansionRate()[0] != 100 || ((PlaySkin) getSkin()).getNoteExpansionRate()[1] != 100 : false);
 	}
 
 	@Override
@@ -716,6 +720,8 @@ public class BMSPlayer extends MainState {
 					model.setJudgerank(property.judgerank);
 					lanerender.init(model);
 					judge.init(model, resource);
+					// from the start again, and for the speed that was just applied to the model
+					rhythm = createRhythmTimerProcessor();
 					skin.pomyu.init();
 					starttimeoffset = (property.starttime > 1000 ? property.starttime - 1000 : 0) * 100 / property.freq;
 					playtime = (property.endtime + 1000) * 100 / property.freq + TIME_MARGIN;
@@ -753,10 +759,9 @@ public class BMSPlayer extends MainState {
 			case STATE_PLAY -> {
 				final long deltatime = micronow - prevtime;
 				final long deltaplay = deltatime * (100 - playspeed) / 100;
-				PracticeProperty property = practice.getPracticeProperty();
 				timer.setMicroTimer(TIMER_PLAY, timer.getMicroTimer(TIMER_PLAY) + deltaplay);
 
-				rhythm.update(this, deltatime, lanerender.getNowBPM(), property.freq);
+				rhythm.update(this, deltatime, lanerender.getNowBPM());
 
 				final long ptime = timer.getNowTime(TIMER_PLAY);
 				float g = gauge.getValue();

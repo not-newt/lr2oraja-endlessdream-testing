@@ -18,6 +18,13 @@ public class RhythmTimerProcessor {
 	private int quarterNote = 0;
 	private long nowQuarterNoteTime = 0;
 
+	/**
+	 * @param model
+	 *            the chart as it is played: for another speed, its times and BPM have to be changed before
+	 *            (BMSModelUtils.changeFrequency)
+	 * @param useQuarterNoteTime
+	 *            whether the times of the quarter notes are needed
+	 */
 	public RhythmTimerProcessor(BMSModel model, boolean useQuarterNoteTime) {
 
 		LongArray sectiontimes = new LongArray();
@@ -57,23 +64,23 @@ public class RhythmTimerProcessor {
 
 	}
 	
-	public void update(BMSPlayer player, long deltatime, double nowbpm, int freq) {
+	public void update(BMSPlayer player, long deltatime, double nowbpm) {
 		final long now = player.timer.getNowTime();
 		final long micronow = player.timer.getNowMicroTime();
 
 		rhythmtimer += deltatime * (100 - nowbpm * player.getPlaySpeed() / 60) / 100;
 		player.timer.setMicroTimer(TIMER_RHYTHM, rhythmtimer);
 
-		if(sections < sectiontimes.length && (sectiontimes[sections] * (100 / freq)) <= player.timer.getNowMicroTime(TIMER_PLAY)) {
+		if(sections < sectiontimes.length && sectiontimes[sections] <= player.timer.getNowMicroTime(TIMER_PLAY)) {
 			sections++;;
 			player.timer.setTimerOn(TIMER_RHYTHM);
 			rhythmtimer = micronow;
 		}
 		if(quarterNoteTimes.length > 0) {
-			if(quarterNote < quarterNoteTimes.length && (quarterNoteTimes[quarterNote] * (100 / freq)) <= player.timer.getNowMicroTime(TIMER_PLAY)) {
+			if(quarterNote < quarterNoteTimes.length && quarterNoteTimes[quarterNote] <= player.timer.getNowMicroTime(TIMER_PLAY)) {
 				quarterNote++;
 				nowQuarterNoteTime = now;
-			} else if(quarterNote == quarterNoteTimes.length && ((nowQuarterNoteTime + 60000 / nowbpm) * (100 / freq)) <= now)  {
+			} else if(quarterNote == quarterNoteTimes.length && (nowQuarterNoteTime + 60000 / nowbpm) <= now)  {
 				nowQuarterNoteTime = now;
 			}
 		}
