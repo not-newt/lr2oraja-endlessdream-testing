@@ -243,6 +243,24 @@ public class LaneRenderer {
 		return playconfig;
 	}
 
+	/**
+	 * How far a line across the lanes is drawn above its place at the judge line, in whole pixels, so that it moves to
+	 * the next pixel in the same frame as a note at the same position. A note at y fills the pixel rows from the first
+	 * one whose center is above y. Whole pixels, since a line whose height is not a whole number of pixels (a skin made
+	 * for another resolution) would otherwise change its thickness while it moves, or disappear now and then.
+	 *
+	 * @param y position of the line
+	 * @param hl position of the judge line
+	 */
+	static int lineOffset(double y, double hl) {
+		return firstRow(y) - firstRow(hl);
+	}
+
+	/** the lowest pixel row an image drawn at y fills; 0.49, since SkinObjectRenderer draws images 0.01 higher */
+	private static int firstRow(double y) {
+		return (int) Math.ceil(y - 0.49);
+	}
+
 	public void drawLane(SkinObjectRenderer sprite, long time, SkinLane[] lanes, SkinOffset[] offsets) {
 		float offsetX = 0;
 		float offsetY = 0;
@@ -376,7 +394,7 @@ public class LaneRenderer {
 				}
 				if (showTimeline && (i > 0 && (tl.getTime() / 1000) > (timelines[i - 1].getTime() / 1000))) {
 					for (SkinImage line : skin.getTimeLine()) {
-						line.draw(sprite, time, main, 0, (int) (y - hl));
+						line.draw(sprite, time, main, 0, lineOffset(y, hl));
 					}
 					for (Rectangle r : playerr) {
 						// TODO 数値もスキンベースへ移行
@@ -390,7 +408,7 @@ public class LaneRenderer {
 				if (config.isBpmguide() || showTimeline) {
 					if (tl.getBPM() != nbpm) {
 						for (SkinImage line : skin.getBPMLine()) {
-							line.draw(sprite, time, main, 0, (int) (y - hl));
+							line.draw(sprite, time, main, 0, lineOffset(y, hl));
 						}
 						for (Rectangle r : playerr) {
 							// TODO 数値もスキンベースへ移行
@@ -403,7 +421,7 @@ public class LaneRenderer {
 					}
 					if (tl.getStop() > 0) {
 						for (SkinImage line : skin.getStopLine()) {
-							line.draw(sprite, time, main, 0, (int) (y - hl));
+							line.draw(sprite, time, main, 0, lineOffset(y, hl));
 						}
 						for (Rectangle r : playerr) {
 							// TODO 数値もスキンベースへ移行
@@ -417,7 +435,7 @@ public class LaneRenderer {
 				// 小節線描画
 				if (tl.getSectionLine()) {
 					for (SkinImage line : skin.getLine()) {
-						line.draw(sprite, time, main, 0, (int) (y - hl));
+						line.draw(sprite, time, main, 0, lineOffset(y, hl));
 					}
 				}
 				nbpm = tl.getBPM();
