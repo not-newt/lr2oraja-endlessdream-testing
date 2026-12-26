@@ -170,11 +170,8 @@ public class BMSPlayer extends MainState {
 					}
 				} else {
 					// 2曲目以降の処理
-					for (int i = 0; i < resource.getCourseBMSModels().length; i++) {
-						if (resource.getCourseBMSModels()[i].getMD5().equals(resource.getBMSModel().getMD5())) {
-							replay = resource.getCourseReplay()[i];
-						}
-					}
+					// by the position in the course, since a chart can be in it more than once
+					replay = resource.getCourseReplay()[resource.getCourseIndex()];
 				}
 			} else {
 				// 1曲モードのリプレイ読み込み
