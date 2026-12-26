@@ -46,6 +46,8 @@ public class KeySoundProcessor {
 	public void stopBGPlay() {
 		if (autoThread != null) {
 			autoThread.stop = true;
+			// it can be waiting for the next note, for up to 9 ms
+			autoThread.wait.wake();
 		}
 	}
 	
@@ -61,6 +63,8 @@ public class KeySoundProcessor {
 
 		private final long starttime;
 		final TimeLine[] timelines;
+		/** waits for background notes (see run()); closed at the end of the thread */
+		private final PreciseWait wait = PreciseWait.create();
 
 		public AutoplayThread(BMSModel model, long starttime) {
 			this.starttime = starttime;
@@ -83,8 +87,7 @@ public class KeySoundProcessor {
 				;
 
 			long prevtime = Long.MIN_VALUE;
-			// waits for background notes (see below)
-			try (PreciseWait wait = PreciseWait.create()) {
+			try (wait) {
 				while (!stop) {
 					// Read the play clock now rather than the value from the start of the current frame,
 					// so background sounds start on time instead of at the next frame.
