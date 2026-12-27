@@ -631,7 +631,7 @@ public final class PlayDataAccessor {
 				}
 				if(result != null) {
 					for(ReplayData rd : result) {
-						if(rd == null || !rd.validate()) {
+						if(rd == null || !rd.validateForCourse()) {
 							return null;
 						}
 					}

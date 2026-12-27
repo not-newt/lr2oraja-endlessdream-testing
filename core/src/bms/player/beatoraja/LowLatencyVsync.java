@@ -71,7 +71,8 @@ import com.sun.jna.platform.win32.WinUser;
  * If {@code glfwSwapBuffers} has to wait, frames are still queued, and one refresh is skipped.</li>
  * <li>Before frames are held back, they run freely for a moment to check that V-Sync is in effect: a graphics driver
  * can turn it off whatever the game asks for. If frames come clearly faster than the refreshes, they are not held
- * back ({@link #checkVsync}).</li>
+ * back ({@link #checkVsync}). A minimized window tells nothing about V-Sync, so the check waits until it is back, and
+ * the second check does not run during a song, where frames running freely would make the notes jump.</li>
  * <li>With a variable refresh rate (G-Sync, FreeSync), the monitor refreshes when a frame arrives, so the refresh
  * times follow the frames and there is nothing to time frames to. This is seen as a refresh rate that stays below the
  * display mode's ({@link VrrDetector}). Frames are then capped a little below the monitor's refresh rate instead
@@ -131,6 +132,8 @@ final class LowLatencyVsync {
 	static final int VSYNC_CHECKS = 2;
 	/** time from one V-Sync check to the next at least */
 	static final long VSYNC_RECHECK_NS = 5_000_000_000L;
+	/** no V-Sync check until the window was back for this long after it was minimized */
+	static final long VSYNC_RESTORED_NS = 1_000_000_000L;
 	/** with a variable refresh rate, added to the refresh period to get the time between frame starts (1/3600 s) */
 	static final long CAP_MARGIN_NS = 277_778;
 	/** with the high-resolution timer, the last part of a wait before a frame that is spun */
@@ -176,6 +179,8 @@ final class LowLatencyVsync {
 	/** check again once frames take less than half a refresh period */
 	private boolean vsyncRecheck;
 	private long vsyncRecheckLooked;
+	/** time of the last frame while the window was minimized, 0 when none */
+	private long lastMinimized;
 	private final long[] sortedCosts = new long[COST_FRAMES];
 	private final VrrDetector vrr = new VrrDetector();
 	/** the refreshes follow the frames (variable refresh rate): frames are capped instead of timed to refreshes */
@@ -273,8 +278,11 @@ final class LowLatencyVsync {
 	/**
 	 * Call right before the frame is rendered. May wait for up to about four refresh periods when frames start to
 	 * be held back, otherwise up to about two.
+	 *
+	 * @param minimized the window is minimized
+	 * @param playing a song is about to start or running, so frames must stay even
 	 */
-	void beforeFrame() {
+	void beforeFrame(boolean minimized, boolean playing) {
 		final boolean fullscreen = Gdx.graphics.isFullscreen();
 		if ((fullscreen ? 1 : 0) != wasFullscreen) {
 			wasFullscreen = fullscreen ? 1 : 0;
@@ -319,6 +327,12 @@ final class LowLatencyVsync {
 		final long p = period;
 		final long v = lastVblank;
 		final boolean known = p > 0 && v > 0 && now - v < 4 * p;
+		if (minimized) {
+			lastMinimized = now;
+		}
+		// V-Sync often does not hold back the frames of a minimized window, and they cost next to nothing, so they tell
+		// neither whether V-Sync is in effect nor how long frames take
+		final boolean telling = lastMinimized == 0 || now - lastMinimized >= VSYNC_RESTORED_NS;
 		// When the previous frame was ready to be shown: it was handed over in glfwSwapBuffers(), before finishStart,
 		// and its GPU work was done (the timestamp after the frame). When the wait took time, it ended once the GPU
 		// had also done what the driver adds after the frame (measured on the Arc 140V: up to 0.7 ms after the
@@ -334,9 +348,9 @@ final class LowLatencyVsync {
 		// glfwSwapBuffers() waited: frames are queued
 		final boolean queued = finishStart - renderEnd > Math.max(1_000_000, p / 4);
 		final long cost = ready - frameStart;
-		// Left out: frames that took longer than a refresh, which miss it whatever the lead, and frames whose cost
-		// includes a wait in glfwSwapBuffers().
-		if (frameStart != 0 && known && !queued && cost <= p) {
+		// Left out: frames that took longer than a refresh, which miss it whatever the lead, frames whose cost
+		// includes a wait in glfwSwapBuffers(), and frames of a minimized window.
+		if (frameStart != 0 && known && !queued && cost <= p && !minimized) {
 			costs[costIndex] = cost;
 			costIndex = (costIndex + 1) % COST_FRAMES;
 			costCount = Math.min(costCount + 1, COST_FRAMES);
@@ -393,13 +407,24 @@ final class LowLatencyVsync {
 			frameStart = now;
 			return;
 		}
-		if (paced && recheckVsync(now, p)) {
+		if (vsyncCheck != VSYNC_ON && vsyncChecks > 0 && (playing || !telling)) {
+			// the second check was interrupted: V-Sync counts as in effect, as before it, and it is done later
+			vsyncCheck = VSYNC_ON;
+			vsyncRecheck = true;
+		}
+		if (paced && telling && !playing && recheckVsync(now, p)) {
 			logger.info("Low-latency V-Sync: frames are faster now, checking again whether V-Sync is in effect");
 			paced = false;
 			resetSummary();
 		}
 		if (vsyncCheck != VSYNC_ON) {
-			checkVsync(now, p);
+			if (telling) {
+				checkVsync(now, p);
+			} else {
+				// starts (again) once the window is back
+				vsyncCheck = VSYNC_UNCHECKED;
+				setMaxFpsOff(false);
+			}
 			if (vsyncCheck != VSYNC_ON) {
 				target = 0;
 				frameStart = now;
@@ -537,7 +562,9 @@ final class LowLatencyVsync {
 	/**
 	 * After the first V-Sync check, checks again once the frames take less than half a refresh period (the median of
 	 * the last {@value #COST_FRAMES}), so that without V-Sync they would come at least twice as fast as the refreshes.
-	 * Looked at once a second, at least {@value #VSYNC_RECHECK_NS} ns after the last check.
+	 * Looked at once a second, at least {@value #VSYNC_RECHECK_NS} ns after the last check. Not during a song: the
+	 * frames run freely for the check, and refreshes are left out after it, which would make the notes jump. When a
+	 * song starts during the check, it is broken off and done later.
 	 *
 	 * @return true when a check starts with the next frame
 	 */
@@ -855,6 +882,8 @@ final class LowLatencyVsync {
 		final long[] sorted = new long[PERIOD_SAMPLES];
 		// device whose failure was logged, so that it is logged once
 		String failed = null;
+		// the waits returned without a refresh, which was logged
+		boolean asleep = false;
 		while (running) {
 			final String dev = device;
 			if (dev == null) {
@@ -882,6 +911,7 @@ final class LowLatencyVsync {
 			long phase = 0;
 			int index = 0;
 			int count = 0;
+			final NoRefreshDetector noRefresh = new NoRefreshDetector();
 			while (running && dev.equals(device)) {
 				r = Kmt.INSTANCE.D3DKMTWaitForVerticalBlankEvent(wait);
 				final long now = System.nanoTime();
@@ -891,6 +921,23 @@ final class LowLatencyVsync {
 						failed = dev;
 					}
 					break;
+				}
+				if (prev != 0 && noRefresh.add(now - prev)) {
+					if (!asleep) {
+						asleep = true;
+						logger.info("Low-latency V-Sync: waiting for a refresh of {} returns at once, so it is probably turned off; looking for refreshes ten times a second", dev);
+					}
+					// without refresh times, frames are not held back and Max FPS applies (or the cap)
+					lastVblank = 0;
+					period = 0;
+					prev = phase = 0;
+					index = count = 0;
+					sleep(100);
+					continue;
+				}
+				if (asleep && count == PERIOD_SAMPLES) {
+					asleep = false;
+					logger.info("Low-latency V-Sync: {} refreshes again", dev);
 				}
 				if (prev != 0) {
 					intervals[index] = now - prev;
@@ -942,6 +989,32 @@ final class LowLatencyVsync {
 		final long predicted = phase + Math.max(1, Math.round((double) (event - phase) / period)) * period;
 		final long error = event - predicted;
 		return error < 0 ? event : predicted + error / 16;
+	}
+
+	/**
+	 * Tells when the waits for a refresh return without one, which can happen while the monitor is turned off. A single
+	 * wait can be short although there was a refresh, when the thread woke up late for the one before. Several in a row
+	 * cannot: {@value #WAITS} waits span at least {@value #WAITS} - 1 refresh periods.
+	 */
+	static final class NoRefreshDetector {
+		/** waits in a row */
+		static final int WAITS = 5;
+		/** shorter than half a refresh period at 1000 Hz */
+		static final long SHORT_NS = 400_000;
+		private int count;
+
+		/**
+		 * @param interval time since the wait before returned
+		 * @return true when the last {@value #WAITS} waits were too short for refreshes
+		 */
+		boolean add(long interval) {
+			count = interval < SHORT_NS ? count + 1 : 0;
+			if (count < WAITS) {
+				return false;
+			}
+			count = 0;
+			return true;
+		}
 	}
 
 	private static void sleep(long ms) {

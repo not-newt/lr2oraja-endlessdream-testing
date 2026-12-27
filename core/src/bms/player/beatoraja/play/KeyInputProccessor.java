@@ -151,11 +151,18 @@ class KeyInputProccessor {
 		}
 	}
 
+	/**
+	 * Stops the judge. Waits for the end of the pass it is in, at most 50 ms, so that no keysound starts after this.
+	 */
 	public void stopJudge() {
 		if (judge != null) {
 			keyBeamStop = true;
 			isJudgeStarted = false;
 			judge.stop = true;
+			try {
+				judge.join(50);
+			} catch (InterruptedException e) {
+			}
 			judge = null;
 		}
 	}
@@ -251,7 +258,8 @@ class KeyInputProccessor {
 				input.resetAllKeyState();
 			}
 
-			logger.info("入力パフォーマンス(max ms) : {}", frametime);
+			// frametime is in microseconds
+			logger.info("入力パフォーマンス(max ms) : {}", frametime / 1000.0);
 		}
 	}
 }

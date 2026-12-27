@@ -176,8 +176,13 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 
 	private BMSPlayerInputDevice lastKeyDevice;
 
-	private long starttime;
+	/** start of the song in microseconds, 0 outside of play. Set by the render thread, read by the input threads. */
+	private volatile long starttime;
 	private long microMarginTime;
+	/** start time the key changes of the current poll are counted from; input polling thread only */
+	private long pollStartTime;
+	/** guards the key states, their times and the key log: the input threads change them, setStartTime() clears them */
+	private final Object keyLock = new Object();
 
 	int mousex;
 	int mousey;
@@ -248,14 +253,17 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 	}
 
 	public void setStartTime(long starttime) {
-		this.starttime = starttime;
-		if (starttime != 0) {
-			resetAllKeyChangedTime();
-			keylog.clear();
-			kbinput.clear();
-			for (BMControllerInputProcessor bm : bminput) {
-				bm.clear();
+		synchronized (keyLock) {
+			this.starttime = starttime;
+			if (starttime != 0) {
+				resetAllKeyChangedTime();
+				keylog.clear();
 			}
+		}
+		if (starttime != 0) {
+			kbinput.clear();
+			// The controllers are only cleared by the next poll(): cleared during one, they could lose a change that
+			// was read and not handled yet.
 		}
 		midiinput.setStartTime(starttime);
 	}
@@ -420,22 +428,40 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 		return kbinput.isKeyPressed(key.keycode, heldModifiers, notHeldModifiers);
 	}
 	
+	/**
+	 * For the devices read in {@link #poll()}.
+	 *
+	 * @param presstime time of the change in microseconds, as given to the device's poll()
+	 */
 	protected void keyChanged(BMSPlayerInputDevice device, long presstime, int i, boolean pressed) {
+		keyChanged(device, presstime, pollStartTime, i, pressed);
+	}
+
+	/**
+	 * @param presstime time of the change in microseconds, counted from {@code presstimeStart}
+	 * @param presstimeStart the start time when presstime was read. The song can start (or end) between that and this
+	 *            call; presstime is then changed to count from the new start.
+	 */
+	protected void keyChanged(BMSPlayerInputDevice device, long presstime, long presstimeStart, int i, boolean pressed) {
 		if (!enable) {
 			return;
 		}
-		if (keystate[i] != pressed) {
+		synchronized (keyLock) {
+			if (keystate[i] == pressed) {
+				return;
+			}
+			presstime += presstimeStart - starttime;
 			keystate[i] = pressed;
 			time[i] = presstime;
 			lastKeyDevice = device;
 			if (starttime != 0) {
 				keylog.add(presstime - microMarginTime, i, pressed);
 			}
-			// the judge thread handles the change right away instead of at its next pass
-			final PreciseWait wait = keyChangeWait.get();
-			if (wait != null) {
-				wait.wake();
-			}
+		}
+		// the judge thread handles the change right away instead of at its next pass
+		final PreciseWait wait = keyChangeWait.get();
+		if (wait != null) {
+			wait.wake();
 		}
 	}
 
@@ -492,7 +518,9 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 	}
 
 	public KeyInputLog[] getKeyInputLog() {
-		return keylog.toArray();
+		synchronized (keyLock) {
+			return keylog.toArray();
+		}
 	}
 
 	/** START of a device that belongs to no side, such as the keyboard */
@@ -662,7 +690,19 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 	}
 
 	public void poll() {
-		final long now = System.nanoTime() / 1000 - starttime;
+		final long start = starttime;
+		if (start != pollStartTime) {
+			pollStartTime = start;
+			if (start != 0) {
+				// The times of the last changes count from another start. This also covers a song that starts during a
+				// poll: a change in that poll is handled with the old start by the device.
+				kbinput.clear();
+				for (BMControllerInputProcessor controller : bminput) {
+					controller.clear();
+				}
+			}
+		}
+		final long now = System.nanoTime() / 1000 - start;
 		kbinput.poll(now);
 		for (BMControllerInputProcessor controller : bminput) {
 			controller.poll(now);
@@ -671,6 +711,16 @@ public class BMSPlayerInputProcessor extends ControllerAdapter {
 		for (BMControllerInputProcessor removed; (removed = removedControllers.poll()) != null;) {
 			removed.close();
 		}
+	}
+
+	/** whether a controller that is in use has an analog scratch */
+	public boolean isAnalogScratchUsed() {
+		for (BMControllerInputProcessor controller : bminput) {
+			if (controller.isAnalogScratchUsed()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public void disableMouseScratch() {

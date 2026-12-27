@@ -18,8 +18,8 @@ public final class MidiInputProcessor extends BMSPlayerInputDevice implements Au
 	ArrayList<MidiDevice> devices = new ArrayList<>();
 	MidiReceiver receiver = new MidiReceiver();
 
-	// milliseconds
-	long starttime = 0;
+	// microseconds
+	volatile long starttime = 0;
 
 	int pitch = 0;
 
@@ -71,7 +71,8 @@ public final class MidiInputProcessor extends BMSPlayerInputDevice implements Au
 		for (int i=0; i<keys.length; i++) {
 			final int key = i;
 			setHandler(keys[i], pressed -> {
-				bmsPlayerInputProcessor.keyChanged(this, currentTime(), key, pressed);
+				final long start = starttime;
+				bmsPlayerInputProcessor.keyChanged(this, System.nanoTime() / 1000 - start, start, key, pressed);
 				bmsPlayerInputProcessor.setAnalogState(key, false, 0);
 			});
 		}
@@ -154,10 +155,6 @@ public final class MidiInputProcessor extends BMSPlayerInputDevice implements Au
 		if (pitchBendDown != null) {
 			pitchBendDown.accept(pressed);
 		}
-	}
-
-	long currentTime() {
-		return System.nanoTime() / 1000 - starttime;
 	}
 
 	public boolean hasLastPressedKey() {

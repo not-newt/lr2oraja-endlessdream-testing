@@ -176,11 +176,8 @@ public class BMSPlayer extends MainState {
 					}
 				} else {
 					// 2曲目以降の処理
-					for (int i = 0; i < resource.getCourseBMSModels().length; i++) {
-						if (resource.getCourseBMSModels()[i].getMD5().equals(resource.getBMSModel().getMD5())) {
-							replay = resource.getCourseReplay()[i];
-						}
-					}
+					// by the position in the course, since a chart can be in it more than once
+					replay = resource.getCourseReplay()[resource.getCourseIndex()];
 				}
 			} else {
 				// 1曲モードのリプレイ読み込み
@@ -710,8 +707,7 @@ public class BMSPlayer extends MainState {
 
 		judge.init(model, resource);
 
-		rhythm = new RhythmTimerProcessor(model,
-				(getSkin() instanceof PlaySkin) ? ((PlaySkin) getSkin()).getNoteExpansionRate()[0] != 100 || ((PlaySkin) getSkin()).getNoteExpansionRate()[1] != 100 : false);
+		rhythm = createRhythmTimerProcessor();
 
 		bga = resource.getBGAManager();
 
@@ -752,6 +748,11 @@ public class BMSPlayer extends MainState {
                 target != null ? target.decodeGhost() : null,
                 model.getTotalNotes());
         }
+	}
+
+	private RhythmTimerProcessor createRhythmTimerProcessor() {
+		return new RhythmTimerProcessor(model,
+				(getSkin() instanceof PlaySkin) ? ((PlaySkin) getSkin()).getNoteExpansionRate()[0] != 100 || ((PlaySkin) getSkin()).getNoteExpansionRate()[1] != 100 : false);
 	}
 
 	@Override
@@ -896,6 +897,8 @@ public class BMSPlayer extends MainState {
 					model.setJudgerank(property.judgerank);
 					initLanerender();
 					judge.init(model, resource);
+					// from the start again, and for the speed that was just applied to the model
+					rhythm = createRhythmTimerProcessor();
 					skin.pomyu.init();
 					starttimeoffset = (property.starttime > 1000 ? property.starttime - 1000 : 0) * 100 / property.freq;
 					playtime = (property.endtime + 1000) * 100 / property.freq + TIME_MARGIN;
@@ -934,10 +937,9 @@ public class BMSPlayer extends MainState {
 			// プレイ
 			case STATE_PLAY -> {
 				final long deltatime = micronow - prevtime;
-				PracticeProperty property = practice.getPracticeProperty();
 				timer.setMicroTimer(TIMER_PLAY, liveClock.movePlayTimer(timer.getMicroTimer(TIMER_PLAY), deltatime));
 
-				rhythm.update(this, deltatime, lanerender[0].getNowBPM(), property.freq);
+				rhythm.update(this, deltatime, lanerender[0].getNowBPM());
 
 				final long ptime = timer.getNowTime(TIMER_PLAY);
 				for (int side = 0; side < gauge.length; side++) {
@@ -1498,7 +1500,9 @@ public class BMSPlayer extends MainState {
 	 */
 	public void update(int side, int judge, long time) {
 		if (this.judge.getCombo(side) == 0) {
-			bga.setMisslayerTme(time);
+			// The frame's time, not the judge's: the BGA is drawn for the frame's time and does not show the miss layer
+			// before its start, so with a later time, a miss while the layer is shown would hide it for a frame.
+			bga.setMisslayerTme(timer.getNowTime(TIMER_PLAY));
 		}
 		gauge[side].update(judge);
 		// System.out.println("Now count : " + notes + " - " + totalnotes);

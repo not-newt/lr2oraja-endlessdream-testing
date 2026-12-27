@@ -475,12 +475,18 @@ public class MainController {
 
 		Thread polling = new Thread(() -> {
 			long time = 0;
+			final PreciseWait wait = PreciseWait.create();
 			for (;;) {
-				final long now = System.nanoTime() / 1000000;
+				final long nanos = System.nanoTime();
+				final long now = nanos / 1000000;
 				if (time != now) {
 					time = now;
 					input.poll();
+				} else if (wait.isPrecise() && !input.isAnalogScratchUsed()) {
+					// until the next millisecond; Thread.sleep() often waits longer on Windows, sometimes 3 to 4 ms
+					wait.waitNanos((now + 1) * 1000000 - nanos);
 				} else {
+					// also for analog scratches: they count polls, so with more of them a scratch would end earlier
 					try {
 						Thread.sleep(0, 500000);
 					} catch (InterruptedException e) {
